@@ -1,5 +1,15 @@
 # Custom OpenClaw 2026.8.35-E1
 
+## Unreleased certificate backport — source only
+
+Backport the certificate lifecycle core from official [#141484](https://github.com/openclaw/openclaw/pull/141484), commit `7ac87c0a461931f8d83422c08f0ea39daca816ac`. The process-owned root CA lasts 3650 days; one-day per-host certificates renew on demand in their final hour without replacing client trust or established connections. Concurrent issuance is deduplicated, failed issuance can recover on the next request, and revoked runs cannot publish certificates after awaited work. Shutdown waits for pending issuance before removing private material.
+
+Certificate failures return a redacted, actionable HTTP error and audit reason. The newer status/Doctor diagnostic projection and the independent strict-client key-identifier patch (#165818) are not included. Existing run authorization, destination restrictions, TLS verification, private-file permissions, and per-start CA cleanup remain in place. No dependency, Node, UI, database-schema, model-default, or investment-rule changes.
+
+Five pre-fix regressions failed as expected. Focused certificate and real TLS proxy tests pass on Windows; the POSIX permission case is explicitly skipped there. Certificate expiry and renewal use OpenSSL verification at a future time and an advanced JavaScript cache clock, not a 24-hour wall-clock soak. The build and deployment were intentionally deferred; the NAS still runs the existing E1 image, so this source change has not yet repaired production Garmin access.
+
+## E1 delivery repair
+
 E1 fixes a second delivery path from isolated scheduled agent turns: background exec exit receipts no longer wake the main session after the cron report or NO_REPLY. The cron owns the result; it must await or poll work whose result matters. Late child failures not observed by that cron do not send separate notifications. Interactive, current-session, retained-session and external-hook behavior is unchanged. No dependency, Node, UI, database-schema or investment-rule changes.
 
 The same generated completion commentary exists in October 27–29 transcripts before E. Historical send receipts are insufficient to attribute its first visible delivery to E or Codex 0.166. The verified ownership defect is repaired without claiming an unproven introducing commit.
@@ -8,7 +18,7 @@ Windows heartbeat fixtures close their agent SQLite handles before deleting temp
 
 ## Retained E changes
 
-Candidate based on D; all seven D backports retained. Production remains C until a separate deployment. Keep Node24.15.0, UI source, dependency locks, database schema versions and all global/agent default models.
+E was based on D; all seven D backports are retained. Keep Node24.15.0, UI source, dependency locks, database schema versions and all global/agent default models.
 
 ## Added and adapted
 

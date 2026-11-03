@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
@@ -8,6 +10,10 @@ import path from "node:path";
 import tls from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as proxyCa from "../../proxy-capture/ca.js";
+import {
+  installTestOpenSsl,
+  testOpenSsl as openssl,
+} from "../../proxy-capture/ca.openssl.test-support.js";
 import { createDeferredCore } from "../../shared/deferred.js";
 import { mintSecretSentinel } from "../sentinel.js";
 import { startSecretEgressProxyServer, type SecretEgressProxyHandle } from "./proxy-server.js";
@@ -88,6 +94,7 @@ function register(targetRun = run): Record<string, string> {
 }
 
 beforeEach(async () => {
+  installTestOpenSsl();
   vi.stubEnv("OPENCLAW_SECRET_SENTINELS", undefined);
   observed = [];
   caDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-egress-lifecycle-"));
@@ -138,6 +145,101 @@ afterEach(async () => {
 });
 
 describe("secret egress registration lifecycle", () => {
+  it("issues a chain accepted by strict TLS clients", async () => {
+    const leaf = await proxyCa.generateLocalProxyLeaf({
+      certDir: caDir,
+      ca: { certPath: proxy.caCertPath, keyPath: path.join(caDir, "root-ca-key.pem") },
+      hostname: "localhost",
+    });
+    const leafPath = path.join(caDir, "strict-client-leaf.pem");
+    fs.writeFileSync(leafPath, leaf.cert);
+    expect(() =>
+      execFileSync(
+        openssl,
+        [
+          "verify",
+          "-x509_strict",
+          "-purpose",
+          "sslserver",
+          "-verify_hostname",
+          "localhost",
+          "-CAfile",
+          proxy.caCertPath,
+          leafPath,
+        ],
+        { stdio: "pipe" },
+      ),
+    ).not.toThrow();
+  });
+  it("keeps the process CA trusted beyond the first day", () => {
+    const cert = new X509Certificate(fs.readFileSync(proxy.caCertPath));
+    const afterOneDay = Math.floor(cert.validFromDate.getTime() / 1000) + 25 * 60 * 60;
+    expect(() =>
+      execFileSync(
+        openssl,
+        ["verify", "-CAfile", proxy.caCertPath, "-attime", String(afterOneDay), proxy.caCertPath],
+        { stdio: "pipe" },
+      ),
+    ).not.toThrow();
+  });
+
+  it("renews cached leaves without replacing client trust or established connections", async () => {
+    const issued: X509Certificate[] = [];
+    const issueLeaf = proxyCa.generateLocalProxyLeaf;
+    vi.spyOn(proxyCa, "generateLocalProxyLeaf").mockImplementation(async (params) => {
+      const leaf = await issueLeaf(params);
+      issued.push(new X509Certificate(leaf.cert));
+      return leaf;
+    });
+    const existing = await openTlsTunnel();
+    const previous = issued[0]!;
+    const trustedCa = fs.readFileSync(proxy.caCertPath);
+    // OpenSSL uses the native clock. Advance the cache's clock into the leaf's
+    // renewal window while real TLS verifies both certificates and the same CA.
+    vi.spyOn(Date, "now").mockReturnValue(previous.validToDate.getTime() - 30 * 60_000);
+    const renewed = await Promise.all([openTlsTunnel(), openTlsTunnel()]);
+    for (const socket of renewed) {
+      await sendCredential(socket);
+    }
+    expect(fs.readFileSync(proxy.caCertPath)).toEqual(trustedCa);
+    await sendCredential(existing);
+    expect(observed).toHaveLength(3);
+    expect(issued.length).toBe(2);
+    expect(issued[1]!.fingerprint256).not.toBe(previous.fingerprint256);
+    expect(issued[1]!.checkIssued(new X509Certificate(trustedCa))).toBe(true);
+  });
+  it.each([false, true])(
+    "recovers certificate failures on the next request (renewal: %s)",
+    async (renewing) => {
+      const existing = renewing ? await openTlsTunnel() : undefined;
+      if (renewing) {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 23.5 * 60 * 60_000);
+      }
+      vi.spyOn(proxyCa, "generateLocalProxyLeaf").mockRejectedValueOnce(
+        new Error("synthetic-private-openssl-output"),
+      );
+      expect((await connectTunnel()).status).toBe(502);
+      if (existing) {
+        await sendCredential(existing);
+      }
+      await sendCredential(await openTlsTunnel());
+      expect(observed.length).toBe(renewing ? 2 : 1);
+    },
+  );
+
+  it("refuses root expiry without minting leaves or replacing the trust bundle", async () => {
+    const trust = fs.readFileSync(proxyEnv.NODE_EXTRA_CA_CERTS!);
+    const validity = new X509Certificate(fs.readFileSync(proxy.caCertPath));
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(validity.validToDate.getTime());
+    const generateLeaf = vi.spyOn(proxyCa, "generateLocalProxyLeaf");
+    expect((await connectTunnel()).status).toBe(502);
+    expect(generateLeaf).not.toHaveBeenCalled();
+    expect(fs.readFileSync(proxyEnv.NODE_EXTRA_CA_CERTS!)).toEqual(trust);
+    clock.mockRestore();
+    await sendCredential(await openTlsTunnel());
+  });
+
   it.each(["revoke", "replace", "stop"] as const)(
     "%s closes established TLS before its first credential request",
     async (action) => {
@@ -200,31 +302,53 @@ describe("secret egress registration lifecycle", () => {
     expect(observed.at(-1)?.authorization).toBe(`Bearer ${value}`);
   });
 
-  it.each(["revoke", "stop"] as const)(
-    "%s fences CONNECT while leaf preparation is pending",
-    async (action) => {
+  it.each([
+    { action: "revoke", renewing: false },
+    { action: "stop", renewing: false },
+    { action: "replace", renewing: false },
+    { action: "revoke", renewing: true },
+    { action: "stop", renewing: true },
+    { action: "replace", renewing: true },
+  ] as const)(
+    "$action fences CONNECT while certificate work is pending (renewal: $renewing)",
+    async ({ action, renewing }) => {
+      if (renewing) {
+        await sendCredential(await openTlsTunnel());
+        observed = [];
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 23.5 * 60 * 60_000);
+      }
       const entered = createDeferredCore();
       const release = createDeferredCore();
       const settled = createDeferredCore();
       let leafPrepared = false;
       const generateLeaf = proxyCa.generateLocalProxyLeaf;
-      vi.spyOn(proxyCa, "generateLocalProxyLeaf").mockImplementationOnce(async (params) => {
-        entered.resolve();
-        try {
-          await release.promise;
-          const leaf = await generateLeaf(params);
-          leafPrepared = true;
-          return leaf;
-        } finally {
-          settled.resolve();
-        }
-      });
+      const issuance = vi
+        .spyOn(proxyCa, "generateLocalProxyLeaf")
+        .mockImplementationOnce(async (params) => {
+          entered.resolve();
+          try {
+            await release.promise;
+            const leaf = await generateLeaf(params);
+            leafPrepared = true;
+            return leaf;
+          } finally {
+            settled.resolve();
+          }
+        });
       const connecting = connectTunnel();
       try {
-        await entered.promise;
+        await Promise.race([
+          entered.promise,
+          connecting.then(() => {
+            throw new Error("CONNECT settled before certificate preparation");
+          }),
+        ]);
         const stopping = action === "stop" ? proxy.stop() : undefined;
-        if (action === "revoke") {
+        if (action !== "stop") {
           proxy.revokeRun(run);
+          if (action === "replace") {
+            proxyEnv = register();
+          }
         }
         release.resolve();
         expect((await connecting).status).not.toBe(200);
@@ -233,14 +357,16 @@ describe("secret egress registration lifecycle", () => {
           expect(leafPrepared).toBe(true);
         }
         expect(observed).toEqual([]);
-        if (action === "revoke") {
+        if (action !== "stop") {
           await sendCredential(await openTlsTunnel(register()));
           expect(observed.at(-1)?.authorization).toBe(`Bearer ${value}`);
         }
       } finally {
         release.resolve();
         await connecting;
-        await settled.promise;
+        if (issuance.mock.calls.length > 0) {
+          await settled.promise;
+        }
       }
     },
   );

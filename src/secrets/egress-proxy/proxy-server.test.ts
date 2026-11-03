@@ -5,8 +5,9 @@ import net, { type Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateLocalProxyLeaf } from "../../proxy-capture/ca.js";
+import { installTestOpenSsl } from "../../proxy-capture/ca.openssl.test-support.js";
 import {
   mintSecretSentinel,
   SECRET_SENTINEL_MAX_LENGTH,
@@ -211,6 +212,7 @@ function tamperSentinel(sentinel: string): string {
 }
 
 beforeEach(async () => {
+  installTestOpenSsl();
   auditEvents = [];
   originRequests = [];
   caDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-egress-proxy-test-"));
@@ -245,6 +247,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const socket of sockets) {
     socket.destroy();
   }
@@ -431,12 +434,18 @@ describe("secret egress proxy", () => {
     });
   });
 
+  it.skipIf(process.platform === "win32")(
+    "restricts CA directory and private key POSIX modes",
+    () => {
+      expect(fs.statSync(caDir).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(path.join(caDir, "root-ca-key.pem")).mode & 0o777).toBe(0o600);
+    },
+  );
+
   it("substitutes an authenticated header and strips proxy authorization upstream", async () => {
     const secret = "header-secret-value";
     const sentinel = mintSecretSentinel(secret, { label: "egress-header" });
     proxyEnv = registerSentinel({ sentinel, allowedHosts: ["LOCALHOST"] });
-    expect(fs.statSync(caDir).mode & 0o777).toBe(0o700);
-    expect(fs.statSync(path.join(caDir, "root-ca-key.pem")).mode & 0o777).toBe(0o600);
 
     await expect(
       requestThroughTunnel({ headers: { Authorization: `Bearer ${sentinel}` } }),
