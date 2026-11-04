@@ -1,15 +1,13 @@
 {
-  "customRelease": "2026.8.35-E1",
+  "customRelease": "2026.8.35-E2",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-E",
-  "previousSourceCommit": "153e8051acd19421cca3c9ad4c4a724b8602eb3f",
-  "deployment": "production runs the existing E1 image; pending certificate backport is source-only, not built or deployed",
-  "pendingOfficialPRs": [141484],
-  "pendingOfficialSourceCommits": {
-    "141484": "7ac87c0a461931f8d83422c08f0ea39daca816ac"
-  },
-  "localFixes": ["Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior."],
+  "previousRelease": "2026.8.35-E1",
+  "previousSourceCommit": "dc4205297137373248a95d9968af4779522cb53b",
+  "deployment": "E2 candidate preparation; production remains E1 until separately switched",
+  "localFixes": [
+    "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior."
+  ],
   "addedOfficialPRs": [
     160433,
     185310,
@@ -21,7 +19,11 @@
     166493,
     168011,
     169202,
-    171564
+    171564,
+    141484,
+    187282,
+    187283,
+    187415
   ],
   "officialSourceCommits": {
     "168400": "4fcac11846800494f7b25f795d039be1ed505a62",
@@ -48,7 +50,8 @@
     "166493": "89f01e70f715849e861cee801644b494c6857664",
     "168011": "76b6975b0dca15538bd580631882ecc94a35292a",
     "169202": "6d624f3af2a1dbcdcbbc81c235846df6ccb6a29d",
-    "171564": "2e084ea7cb6232dfb893cf02b9b4ee2df10d1394"
+    "171564": "2e084ea7cb6232dfb893cf02b9b4ee2df10d1394",
+    "141484": "7ac87c0a461931f8d83422c08f0ea39daca816ac"
   },
   "preservedOfficialPRs": [
     168400,
@@ -76,7 +79,7 @@
     169029
   ],
   "interfaceBase": "unchanged 2026.8.35",
-  "dependencyChanges": false,
+  "dependencyChanges": true,
   "databaseSchemaVersionChanges": false,
   "memoryReset": "Explicit operator command clears derived indexes only; not run during build or deployment",
   "addedModelSupport": {
@@ -104,7 +107,8 @@
     "168016": "Already present; retain and verify explicitly requested verbose diagnostics",
     "171564": "Only ETIMEDOUT with proven connect/getaddrinfo stage and all aggregate branches; existing DNS defaults and explicit network settings unchanged",
     "167470": "Authoritative pre-dispatch rejection and sentBeforeError=false propagation; no newer preview lifecycle imported",
-    "139933": "Allowlisted diagnostic causes on existing synchronous history reader, no newer worker architecture"
+    "139933": "Allowlisted diagnostic causes on existing synchronous history reader, no newer worker architecture",
+    "187415": "Complete v2026.9.36 comparison-prose guard adapted to existing 8.35 HTML/code masking; includes astral operand alternation."
   },
   "modelLiveProof": {
     "client": "0.162.0",
@@ -115,5 +119,15 @@
     "response": "TERRA_CONNECTION_OK",
     "authPath": "canonical applyCodexAppServerAuthProfile + isolated native CODEX_HOME",
     "operatorDefaultsChanged": false
+  },
+  "dependencyDelta": {
+    "fast-uri": {
+      "from": "4.1.4",
+      "to": "4.2.3"
+    },
+    "smol-toml": {
+      "from": "1.8.0",
+      "to": "1.9.0"
+    }
   }
 }

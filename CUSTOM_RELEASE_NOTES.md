@@ -1,12 +1,15 @@
-# Custom OpenClaw 2026.8.35-E1
+# Custom OpenClaw 2026.8.35-E2
 
-## Unreleased certificate backport — source only
+## E2 candidate
 
-Backport the certificate lifecycle core from official [#141484](https://github.com/openclaw/openclaw/pull/141484), commit `7ac87c0a461931f8d83422c08f0ea39daca816ac`. The process-owned root CA lasts 3650 days; one-day per-host certificates renew on demand in their final hour without replacing client trust or established connections. Concurrent issuance is deduplicated, failed issuance can recover on the next request, and revoked runs cannot publish certificates after awaited work. Shutdown waits for pending issuance before removing private material.
+Four bounded fixes on the existing 8.35 source, retaining Node24.15, the UI stylesheet, database schemas, Python environments, native packages, model defaults and investment rules. Production remains E1 until the candidate is validated and switched.
 
-Certificate failures return a redacted, actionable HTTP error and audit reason. The newer status/Doctor diagnostic projection and the independent strict-client key-identifier patch (#165818) are not included. Existing run authorization, destination restrictions, TLS verification, private-file permissions, and per-start CA cleanup remain in place. No dependency, Node, UI, database-schema, model-default, or investment-rule changes.
+- #141484 certificate lifecycle core: process-owned root CA lasts 3650 days; one-day host certificates renew during their final hour, with deduplicated issuance, retry after failure, active-run checks after awaits and shutdown draining. Trust, established connections, TLS verification and private-file cleanup remain in place. New status/Doctor projection and separate #165818 key-identifier changes are excluded.
+- #187283 fast-uri 4.2.3: reject malformed schemes/hosts and preserve relative URI semantics in the actual MCP/Ajv dependency chain.
+- #187282 smol-toml 1.9.0: bounded key parsing and null-prototype tables; standard Codex configuration round trips retained. Source ACPX dependency pin follows the same update; ACPX remains absent from the NAS image.
+- #187415 plus prerequisite comparison guard from v2026.9.36: preserve ordinary and Unicode comparison prose while retaining HTML conversion, placeholders and existing code-region masking.
 
-Five pre-fix regressions failed as expected. Focused certificate and real TLS proxy tests pass on Windows; the POSIX permission case is explicitly skipped there. Certificate expiry and renewal use OpenSSL verification at a future time and an advanced JavaScript cache clock, not a 24-hour wall-clock soak. The build and deployment were intentionally deferred; the NAS still runs the existing E1 image, so this source change has not yet repaired production Garmin access.
+Certificate regressions: five expected failures before the patch; 42 passed after (one POSIX-only case skipped on Windows). Text regressions: five expected failures before, 119 passing tests after. Parser baseline and fixed behavior were compared using official package tarballs; target runtime smoke tests execute on Linux Node24.15 during packaging. These checks do not constitute a live Garmin login or Telegram message delivery test.
 
 ## E1 delivery repair
 

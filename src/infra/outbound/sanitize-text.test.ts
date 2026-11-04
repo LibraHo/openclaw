@@ -262,6 +262,11 @@ describe("sanitizeForPlainText", () => {
     "Generic List<String> and Map<K, V>.",
     "/model <provider/model> (change with /think <level>)",
     "a < b > c and x<5",
+    "attempts<max and wait>5s",
+    "重试次数<max 且等待>5秒",
+    "🙂<limit and wait>5s",
+    "𝒜<limit and wait>5s",
+    "Set latency<budget. Then check:\n\n```\nif (a<b) { return c>d; }\n```\n\nand confirm concurrency>4 is safe.",
   ])("preserves angle-bracket prose: %s", (text) => {
     expect(sanitizeForPlainText(text)).toBe(text);
   });
@@ -276,6 +281,19 @@ describe("sanitizeForPlainText", () => {
     expect(sanitizeForPlainText("<branch-name>paired</branch-name> then <package>")).toBe(
       "paired then <package>",
     );
+  });
+
+  it.each([
+    ["foo<span and wait>5", "foo5"],
+    ["foo<SPAN and wait>5", "foo5"],
+    ["foo<font and wait>5", "foo5"],
+    ["foo<max and wait>5</max>", "foo5"],
+    ["foo<vendor.note and wait>5", "foo5"],
+    ["attempts<max threshold>5s", "attempts5s"],
+    ["attempts<max and wait>soon", "attemptssoon"],
+    ["<max and wait>5s", "5s"],
+  ])("keeps stripping comparison-shaped HTML in %s", (input, expected) => {
+    expect(sanitizeForPlainText(input)).toBe(expected);
   });
 
   // --- passthrough --------------------------------------------------------

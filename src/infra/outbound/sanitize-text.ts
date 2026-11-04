@@ -10,6 +10,11 @@ export { stripInternalRuntimeScaffolding };
 // A tag name ends at whitespace, `/`, or `>`; `<user@example.com>` is prose, not markup.
 const HTML_TAG_RE = /<\/?[a-z][a-z0-9_.:-]*(?=[\s/>])[^>]*>/gi;
 const ANGLE_PLACEHOLDER_RE = /^<([a-z][a-z0-9_.:-]*)(?:\/[a-z][a-z0-9_.:-]*)?>$/i;
+// Disjoint whitespace/prose branches avoid quadratic backtracking on malformed tags.
+const COMPARISON_PROSE_RE = /^<([a-z][a-z0-9_]*\.?)\s+[^<>=/"'\s][^<>=/"']*>$/i;
+// Alternation avoids Node 26.10's end-anchored character-class failure on astral operands.
+const COMPARISON_LEFT_OPERAND_RE = /(?:\p{L}|\p{N}|_|\p{S})$/u;
+const COMPARISON_CLAUSE_RE = /\b(?:and|or)\s|[.!?;:]\s|且/iu;
 const HTML_ELEMENT_NAME_RE =
   /^(?:a|abbr|acronym|address|applet|area|article|aside|audio|b|base|basefont|bdi|bdo|bgsound|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|i|iframe|img|input|ins|isindex|kbd|keygen|label|legend|li|link|listing|main|map|mark|marquee|menu|menuitem|meta|meter|multicol|nav|nextid|nobr|noembed|noframes|noscript|object|ol|optgroup|option|output|p|param|picture|plaintext|pre|progress|q|rb|rp|rt|rtc|ruby|s|samp|script|search|section|select|selectedcontent|slot|small|source|spacer|span|strike|strong|style|sub|summary|sup|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|var|video|wbr|xmp)$/i;
 const MAY_CONTAIN_MARKDOWN_CODE_RE = /[`~]|\t| {4}/;
@@ -26,7 +31,7 @@ const EMPTY_HTML_ELEMENT_RE =
 function removeMatchesUntilStable(
   text: string,
   pattern: RegExp,
-  replacement?: (match: string) => string,
+  replacement?: (match: string, offset: number, source: string) => string,
 ): string {
   let previous: string;
   let current = text;
@@ -35,6 +40,37 @@ function removeMatchesUntilStable(
     current = replacement ? current.replace(pattern, replacement) : current.replace(pattern, "");
   } while (current !== previous);
   return current;
+}
+
+function stripHtmlTagUnlessComparison(
+  tag: string,
+  offset: number,
+  source: string,
+  closingTagNames: ReadonlySet<string>,
+): string {
+  const placeholderName = ANGLE_PLACEHOLDER_RE.exec(tag)?.[1];
+  // Bare unknown names are CLI/generic placeholders; paired names remain markup.
+  if (
+    placeholderName !== undefined &&
+    !HTML_ELEMENT_NAME_RE.test(placeholderName) &&
+    !closingTagNames.has(placeholderName.toLowerCase())
+  ) {
+    return tag;
+  }
+  const rightOperand = source.charCodeAt(offset + tag.length);
+  if (
+    !(rightOperand >= 48 && rightOperand <= 57) ||
+    !COMPARISON_LEFT_OPERAND_RE.test(source.slice(Math.max(0, offset - 2), offset))
+  ) {
+    return "";
+  }
+  const comparisonName = COMPARISON_PROSE_RE.exec(tag)?.[1];
+  return comparisonName !== undefined &&
+    !HTML_ELEMENT_NAME_RE.test(comparisonName) &&
+    COMPARISON_CLAUSE_RE.test(tag) &&
+    !closingTagNames.has(comparisonName.toLowerCase())
+    ? tag
+    : "";
 }
 
 function convertHtmlOutsideCode(text: string, options: { style?: "markdown" }): string {
@@ -63,13 +99,9 @@ function convertHtmlOutsideCode(text: string, options: { style?: "markdown" }): 
   for (const tag of converted.matchAll(/<\/[a-z][a-z0-9_.:-]*\s*>/gi)) {
     closingTagNames.add(tag[0].slice(2, -1).trim().toLowerCase());
   }
-  return removeMatchesUntilStable(converted, HTML_TAG_RE, (tag) => {
-    const name = ANGLE_PLACEHOLDER_RE.exec(tag)?.[1];
-    // Bare unknown names are CLI/generic placeholders; paired names remain markup.
-    return name && !HTML_ELEMENT_NAME_RE.test(name) && !closingTagNames.has(name.toLowerCase())
-      ? tag
-      : "";
-  }).replace(/\n{3,}/g, "\n\n");
+  return removeMatchesUntilStable(converted, HTML_TAG_RE, (tag, offset, source) =>
+    stripHtmlTagUnlessComparison(tag, offset, source, closingTagNames),
+  ).replace(/\n{3,}/g, "\n\n");
 }
 
 /**
