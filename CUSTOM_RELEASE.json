@@ -1,10 +1,10 @@
 {
-  "customRelease": "2026.8.35-E2",
+  "customRelease": "2026.8.35-E3",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-E1",
-  "previousSourceCommit": "dc4205297137373248a95d9968af4779522cb53b",
-  "deployment": "E2 candidate preparation; production remains E1 until separately switched",
+  "previousRelease": "2026.8.35-E2",
+  "previousSourceCommit": "9eb1373b125b94bf1cea625fb850ca42fcf8b704",
+  "deployment": "E3 candidate; current production is E2",
   "localFixes": [
     "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior."
   ],
@@ -23,7 +23,8 @@
     141484,
     187282,
     187283,
-    187415
+    187415,
+    168091
   ],
   "officialSourceCommits": {
     "168400": "4fcac11846800494f7b25f795d039be1ed505a62",
@@ -121,13 +122,13 @@
     "operatorDefaultsChanged": false
   },
   "dependencyDelta": {
-    "fast-uri": {
-      "from": "4.1.4",
-      "to": "4.2.3"
+    "fast-xml-parser": {
+      "from": "5.11.0",
+      "to": "5.11.2"
     },
-    "smol-toml": {
-      "from": "1.8.0",
-      "to": "1.9.0"
+    "@nodable/entities": {
+      "from": "3.0.0",
+      "to": "3.1.0"
     }
   }
 }

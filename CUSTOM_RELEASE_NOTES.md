@@ -1,3 +1,8 @@
+# Custom OpenClaw 2026.8.35-E3
+
+- XML byte input: use the official 5.11.2 parser and its 3.1.0 entity decoder from the 11.1 lock. Preserve normal string and entity parsing.
+- Cron timeout attribution (#168091): require provider attribution for model error inference and mark the scheduler watchdog deadline explicitly. Existing time limits and delivery settings remain in force.
+
 # Custom OpenClaw 2026.8.35-E2
 
 ## E2 candidate

@@ -19,7 +19,11 @@ describe("resolveCronRunErrorReason", () => {
     ).toBe("timeout");
   });
 
+  it("does not infer a model timeout from an unattributed channel failure", () => {
+    expect(resolveCronRunErrorReason("500 Internal server error")).toBeUndefined();
+  });
+
   it("preserves provider error classification for other cron failures", () => {
-    expect(resolveCronRunErrorReason("internal_error from provider")).toBe("timeout");
+    expect(resolveCronRunErrorReason("internal_error from provider", "openai")).toBe("timeout");
   });
 });

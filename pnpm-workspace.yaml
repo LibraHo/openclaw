@@ -65,7 +65,7 @@ overrides:
   fast-uri: 4.2.3
   follow-redirects: 1.16.0
   defu: 6.1.7
-  fast-xml-parser: 5.11.0
+  fast-xml-parser: 5.11.2
   request: "npm:@cypress/request@4.0.1"
   request-promise: "npm:@cypress/request-promise@5.0.0"
   basic-ftp: 6.2.0

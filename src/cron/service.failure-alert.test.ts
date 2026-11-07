@@ -826,7 +826,11 @@ describe("CronService failure alerts", () => {
     await withFailureAlertCron(
       {
         failureAlert: { enabled: true, after: 1 },
-        runResult: { status: "error", error: "cron: job execution timed out" },
+        runResult: {
+          status: "error",
+          error: "cron: job execution timed out",
+          errorClassification: { kind: "reason", reason: "timeout" },
+        },
       },
       async ({ cron, sendCronFailureAlert, addJob }) => {
         const job = await addJob("timeout cause alert", {

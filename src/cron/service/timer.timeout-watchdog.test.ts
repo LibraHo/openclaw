@@ -961,7 +961,7 @@ describe("cron service timer regressions", () => {
         payload: {
           text:
             'Automation "before agent reply unhandled regression" failed 1 times\n' +
-            "Check automation history for details.",
+            "Cause: timeout",
         },
         runAtMs: expect.any(Number),
         channel: "telegram",

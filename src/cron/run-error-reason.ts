@@ -14,5 +14,9 @@ export function resolveCronRunErrorReason(
   if (classification?.kind === "reason") {
     return classification.reason;
   }
+  // Channel failures lack model-provider provenance.
+  if (!provider?.trim()) {
+    return undefined;
+  }
   return resolveFailoverReasonFromError(error, provider) ?? undefined;
 }

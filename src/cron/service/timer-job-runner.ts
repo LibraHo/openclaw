@@ -431,6 +431,7 @@ async function executeJobCoreWithTimeoutUnfinalized(
         diagnostics: createCronRunDiagnosticsFromError("cron-setup", error, {
           nowMs: state.deps.nowMs,
         }),
+        errorClassification: { kind: "reason", reason: "timeout" },
         ...(isolatedAgentSetupTimeout ? { isolatedAgentSetupTimeout } : {}),
       };
       return withPrimaryWebhookInterruption({
