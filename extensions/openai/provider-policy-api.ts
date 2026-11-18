@@ -20,6 +20,7 @@ import {
 } from "./base-url.js";
 import {
   isOpenAIDualRouteModelId,
+  isOpenAIGpt62ModelId,
   isOpenAIPlatformOnlyRouteModelId,
   isOpenAISubscriptionOnlyRouteModelId,
   normalizeOpenAIModelRouteId,
@@ -354,9 +355,10 @@ function resolveSingleObservedModelRoute(
   const sourceBaseUrl = effectiveBaseUrl;
   // An authored Completions adapter is a concrete transport contract, not an
   // alias for Responses. Codex does not execute that adapter, so preserve it
-  // and let the OpenClaw runtime own the request.
+  // and let the OpenClaw runtime own the request. GPT-6.2 agent tool calls
+  // require the Responses transport on the first-party Platform endpoint.
   const platformApi =
-    configuredRoute && effectiveApi === OPENAI_COMPLETIONS_API
+    configuredRoute && effectiveApi === OPENAI_COMPLETIONS_API && !isOpenAIGpt62ModelId(modelId)
       ? OPENAI_COMPLETIONS_API
       : OPENAI_RESPONSES_API;
   const platformRoute = withRuntimePolicy(

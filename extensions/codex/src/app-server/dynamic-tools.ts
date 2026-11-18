@@ -63,7 +63,7 @@ import {
   resolveLiveToolResultMaxChars,
   sliceToolResultTextToBudget,
 } from "openclaw/plugin-sdk/text-utility-runtime";
-import type { CodexDynamicToolsLoading } from "./config.js";
+import type { CodexRuntimeDynamicToolsLoading } from "./dynamic-tool-profile.js";
 import {
   createFailedDynamicToolResponse,
   type CodexDynamicToolRuntimeResponse,
@@ -519,7 +519,7 @@ export function createCodexDynamicToolBridge(params: {
     frameImageIdentity?: string;
   };
   hookContext?: CodexDynamicToolHookContext;
-  loading?: CodexDynamicToolsLoading;
+  loading?: CodexRuntimeDynamicToolsLoading;
   directToolNames?: Iterable<string>;
 }): CodexDynamicToolBridge {
   const toolResultHookContext = toToolResultHookContext(params.hookContext);
@@ -1097,7 +1097,7 @@ function wrapProjectedCodexDynamicTools(
 
 function createCodexDynamicToolSpecs(params: {
   entries: readonly ProjectedCodexDynamicTool[];
-  loading: CodexDynamicToolsLoading;
+  loading: CodexRuntimeDynamicToolsLoading;
   directToolNames: ReadonlySet<string>;
 }): CodexDynamicToolSpec[] {
   const specs: CodexDynamicToolSpec[] = [];
@@ -1117,7 +1117,10 @@ function createCodexDynamicToolSpecs(params: {
       specs.push(functionSpec);
       continue;
     }
-    if (entry.tool.catalogMode === "direct-only") {
+    if (
+      entry.tool.catalogMode === "direct-only" ||
+      (params.loading === "namespaced-direct" && !params.directToolNames.has(entry.name))
+    ) {
       directOnlyNamespaceTools.push(functionSpec);
       continue;
     }

@@ -8,6 +8,7 @@ import type {
 import { resolveCacheRetention } from "../providers/cache-retention.js";
 import { resolveOpenAIResponsesCacheParams } from "../providers/openai-prompt-cache.js";
 import {
+  isOpenAIGpt62Model,
   normalizeOpenAIReasoningEffort,
   resolveOpenAIReasoningEffortForModel,
   supportsOpenAITemperature,
@@ -324,8 +325,8 @@ export function buildOpenAIResponsesParams(
   if (options?.temperature !== undefined && supportsOpenAITemperature(model)) {
     params.temperature = options.temperature;
   }
-  // Astra rejects top_p independently of the temperature compatibility setting.
-  if (options?.topP !== undefined && model.id !== "gpt-6-astra") {
+  // These models reject top_p independently of the temperature compatibility setting.
+  if (options?.topP !== undefined && model.id !== "gpt-6-astra" && !isOpenAIGpt62Model(model)) {
     params.top_p = options.topP;
   }
   if (options?.responseFormat !== undefined) {

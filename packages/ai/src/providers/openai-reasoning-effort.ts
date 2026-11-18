@@ -75,10 +75,22 @@ export function isOpenAIGpt56Model(model: OpenAIReasoningModel): boolean {
   return /^gpt-5\.6(?:-|$)/u.test(id) || /^gpt-5\.6(?:\s|\(|-|$)/u.test(name);
 }
 
+/** Return whether a model uses the GPT-6.2 reasoning and sampling contract. */
+export function isOpenAIGpt62Model(model: OpenAIReasoningModel): boolean {
+  const id = normalizeModelId(typeof model.id === "string" ? model.id : undefined);
+  return id === "gpt-6.2-astra" || id === "gpt-6.2-sol";
+}
+
 /** Return whether a model has a known GPT-6 reasoning and sampling contract. */
 export function isOpenAIGpt6Model(model: OpenAIReasoningModel): boolean {
   const id = normalizeModelId(typeof model.id === "string" ? model.id : undefined);
-  return id === "gpt-6-astra" || id === "gpt-6-sol" || id === "gpt-6-luna" || id === "gpt-6.1-sol";
+  return (
+    id === "gpt-6-astra" ||
+    id === "gpt-6-sol" ||
+    id === "gpt-6-luna" ||
+    id === "gpt-6.1-sol" ||
+    isOpenAIGpt62Model(model)
+  );
 }
 
 /** Normalize user-facing reasoning effort names to API effort names. */
@@ -121,7 +133,7 @@ export function resolveOpenAISupportedReasoningEfforts(
 
   const id = normalizeModelId(typeof model.id === "string" ? model.id : undefined);
   if (isOpenAIGpt6Model(model)) {
-    return id === "gpt-6-astra" || id === "gpt-6.1-sol"
+    return id === "gpt-6-astra" || id === "gpt-6.1-sol" || isOpenAIGpt62Model(model)
       ? GPT_6_MANDATORY_REASONING_EFFORTS
       : GPT_56_REASONING_EFFORTS;
   }
@@ -168,7 +180,7 @@ export function supportsOpenAITemperature(model: OpenAIReasoningModel): boolean 
     }
   }
   const id = normalizeModelId(typeof model.id === "string" ? model.id : undefined);
-  return !/^gpt-5\.6(?:-|$)/u.test(id);
+  return !/^gpt-5\.6(?:-|$)/u.test(id) && !isOpenAIGpt62Model(model);
 }
 
 /** Return whether a model accepts a requested reasoning effort. */

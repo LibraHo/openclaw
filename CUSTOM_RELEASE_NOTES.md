@@ -1,3 +1,11 @@
+# Custom OpenClaw 2026.8.35-E4
+
+- Add GPT-6.2 Sol and Astra for explicit selection. Keep subscription model availability tied to the account. For these native models, expose admitted ordinary tools through the existing direct-only namespace. The candidate carries the separately selectable Codex 0.170.0 binary.
+- Telegram table rendering (#183217) bounds width classification while preserving normal Chinese and emoji layout.
+- Cron and CLI (#168985, #177681) clear inherited deletion on exit-triggered-to-recurring edits and send explicit clears for saved alert routing.
+- MCP (#179603, #183352, #197119) removes failed temporary configuration writes, recovers the local listener after unexpected close, and signals admitted tool requests when the listener shuts down.
+- Memory embeddings (#187797) preserve a bounded numerical input-limit diagnostic and split oversized requests using the existing batch policy.
+
 # Custom OpenClaw 2026.8.35-E3
 
 - XML byte input: use the official 5.11.2 parser and its 3.1.0 entity decoder from the 11.1 lock. Preserve normal string and entity parsing.

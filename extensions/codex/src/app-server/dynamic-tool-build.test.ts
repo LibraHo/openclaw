@@ -1329,6 +1329,29 @@ describe("Codex app-server dynamic tool build", () => {
     expect(webSearch).not.toHaveProperty("namespace");
   });
 
+  it.each(["gpt-6.2-sol", "openai/gpt-6.2-astra"])(
+    "registers permitted ordinary %s tools in the direct-only namespace",
+    (modelId) => {
+      const bridge = createCodexDynamicToolBridge({
+        tools: [createRuntimeDynamicTool("message"), createRuntimeDynamicTool("web_search")],
+        signal: new AbortController().signal,
+        loading: resolveCodexDynamicToolsLoadingForRuntime({}, modelId),
+        directToolNames: ["message"],
+      });
+      expect(bridge.specs).toEqual([
+        expect.objectContaining({ type: "function", name: "message" }),
+        expect.objectContaining({
+          type: "namespace",
+          name: "openclaw_direct",
+          tools: [expect.objectContaining({ type: "function", name: "web_search" })],
+        }),
+      ]);
+      expect(flattenCodexDynamicToolFunctions(bridge.specs).at(-1)).not.toHaveProperty(
+        "deferLoading",
+      );
+    },
+  );
+
   it("uses direct dynamic tools for remote Codex app-server connections", () => {
     const tools = [createRuntimeDynamicTool("message"), createRuntimeDynamicTool("web_search")];
     const loading = resolveCodexDynamicToolsLoadingForRuntime({}, "openai/gpt-5.5", {

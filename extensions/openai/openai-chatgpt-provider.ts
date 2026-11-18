@@ -32,6 +32,7 @@ import {
 } from "./base-url.js";
 import { OPENAI_CODEX_DEFAULT_MODEL } from "./default-models.js";
 import {
+  isOpenAIGpt62ModelId,
   OPENAI_CHATGPT_MODERN_MODEL_IDS,
   OPENAI_GPT_53_CODEX_SPARK_MODEL_ID as OPENAI_CODEX_GPT_53_SPARK_MODEL_ID,
   OPENAI_GPT_54_LEGACY_MODEL_ID as OPENAI_CODEX_GPT_54_LEGACY_MODEL_ID,
@@ -227,7 +228,11 @@ function resolveCodexForwardCompatModel(ctx: ProviderResolveDynamicModelContext)
   const lower = normalizeLowercaseStringOrEmpty(trimmedModelId);
   const synthBaseUrl = ctx.providerConfig?.baseUrl ?? OPENAI_CODEX_BASE_URL;
 
-  if (lower === OPENAI_GPT_6_ASTRA_MODEL_ID || lower === OPENAI_GPT_61_TERRA_MODEL_ID) {
+  if (
+    lower === OPENAI_GPT_6_ASTRA_MODEL_ID ||
+    lower === OPENAI_GPT_61_TERRA_MODEL_ID ||
+    isOpenAIGpt62ModelId(lower)
+  ) {
     // Discovery owns account-specific limits; the manifest supplies offline metadata.
     const catalogModel = OPENAI_MANIFEST_MODELS.find((model) => model.id === lower);
     if (!catalogModel || catalogModel.contextWindow === undefined) {

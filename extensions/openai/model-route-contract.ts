@@ -4,6 +4,8 @@ export const OPENAI_CHAT_LATEST_MODEL_ID = "chat-latest";
 export const OPENAI_GPT_6_ASTRA_MODEL_ID = "gpt-6-astra";
 export const OPENAI_GPT_61_SOL_MODEL_ID = "gpt-6.1-sol";
 export const OPENAI_GPT_61_TERRA_MODEL_ID = "gpt-6.1-terra";
+export const OPENAI_GPT_62_ASTRA_MODEL_ID = "gpt-6.2-astra";
+export const OPENAI_GPT_62_SOL_MODEL_ID = "gpt-6.2-sol";
 export const OPENAI_GPT_56_MODEL_ID = "gpt-5.6";
 export const OPENAI_GPT_56_SOL_MODEL_ID = "gpt-5.6-sol";
 export const OPENAI_GPT_56_TERRA_MODEL_ID = "gpt-5.6-terra";
@@ -47,6 +49,8 @@ const OPENAI_DUAL_ROUTE_MODEL_IDS = [
   OPENAI_GPT_6_ASTRA_MODEL_ID,
   OPENAI_GPT_61_SOL_MODEL_ID,
   OPENAI_GPT_61_TERRA_MODEL_ID,
+  OPENAI_GPT_62_ASTRA_MODEL_ID,
+  OPENAI_GPT_62_SOL_MODEL_ID,
   ...OPENAI_GPT_56_VARIANT_MODEL_IDS,
   OPENAI_GPT_55_MODEL_ID,
   OPENAI_GPT_55_PRO_MODEL_ID,
@@ -128,6 +132,11 @@ export function resolveOpenAICodexReasoningEfforts(
     ...OPENAI_CODEX_REASONING_EFFORT_ORDER.filter((effort) => supported.delete(effort)),
     ...supported,
   ];
+}
+
+export function isOpenAIGpt62ModelId(value: string | undefined): boolean {
+  const id = normalizeOpenAIRouteMembershipId(value);
+  return id === OPENAI_GPT_62_ASTRA_MODEL_ID || id === OPENAI_GPT_62_SOL_MODEL_ID;
 }
 
 export function isOpenAIDualRouteModelId(value: string | undefined): boolean {

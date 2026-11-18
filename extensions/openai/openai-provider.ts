@@ -57,7 +57,10 @@ import {
   OPENAI_GPT_6_ASTRA_MODEL_ID,
   OPENAI_GPT_61_SOL_MODEL_ID,
   OPENAI_GPT_61_TERRA_MODEL_ID,
+  OPENAI_GPT_62_ASTRA_MODEL_ID,
+  OPENAI_GPT_62_SOL_MODEL_ID,
   OPENAI_PROVIDER_MODERN_MODEL_IDS,
+  isOpenAIGpt62ModelId,
   isOpenAIPlatformOnlyRouteModelId,
   isOpenAISubscriptionOnlyRouteModelId,
   normalizeOpenAIModelRouteId,
@@ -93,9 +96,9 @@ function classifyOpenAiFailoverCode(code: string | undefined) {
   }
 }
 const OPENAI_MODELS_ENDPOINT = "https://api.openai.com/v1/models";
-// Keep synchronized with extensions/codex's exact @openai/codex dependency;
-// the provider contract test fails when that managed-runtime pin changes.
-const OPENAI_CODEX_CLIENT_VERSION = "0.156.1";
+// The E4 image ships the verified Codex 0.170.0 client separately from the upstream
+// managed dependency. Native execution still checks the selected client and account.
+const OPENAI_CODEX_CLIENT_VERSION = "0.170.0";
 const OPENAI_CODEX_MODELS_ENDPOINT = `${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=${OPENAI_CODEX_CLIENT_VERSION}`;
 const OPENAI_MODELS_CACHE_TTL_MS = 60_000;
 const OPENAI_CODEX_MODELS_CACHE_TTL_MS = 60_000;
@@ -496,7 +499,9 @@ function buildOpenAICodexModelFromLiveRow(row: unknown): ModelDefinitionConfig |
         }
       : fallback?.compat;
   const thinkingLevelMap = {
-    ...(reasoningLevels === undefined ? fallback?.thinkingLevelMap : {}),
+    ...(reasoningLevels === undefined || isOpenAIGpt62ModelId(normalizedModelId)
+      ? fallback?.thinkingLevelMap
+      : {}),
     ...(normalizedModelId.startsWith("gpt-5.6") ? { off: null } : {}),
     ...(reasoningLevels?.includes("xhigh") ? { xhigh: "xhigh" as const } : {}),
     ...(reasoningLevels?.includes("max") ? { max: "max" as const } : {}),
@@ -537,6 +542,7 @@ function buildOpenAICodexStaticProviderConfig(): ModelProviderConfig {
         modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
         modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
         modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
+        isOpenAIGpt62ModelId(modelId) ||
         (modelId.startsWith("gpt-5.6") && modelId !== OPENAI_GPT_56_SOL_MODEL_ID)
       ) {
         return [];
@@ -704,6 +710,10 @@ function resolveAuthoredOpenAICompletionsRoute(params: {
     normalizeOptionalString(configuredRoute.configuredModel?.baseUrl) ??
     normalizeOptionalString(configuredRoute.configuredProvider.baseUrl) ??
     resolveOpenAIDefaultBaseUrl(process.env);
+  // These first-party models require Responses for agent tool calls.
+  if (isOpenAIGpt62ModelId(params.modelId) && classifyOpenAIBaseUrl(baseUrl) === "platform") {
+    return undefined;
+  }
   return { api: "openai-completions", baseUrl };
 }
 
@@ -801,6 +811,14 @@ function buildOpenAIUnknownModelHint(modelId: string): string | undefined {
 
 const OPENAI_GPT_FORWARD_COMPAT_CASES = [
   {
+    match: [OPENAI_GPT_62_ASTRA_MODEL_ID],
+    templateIds: [OPENAI_GPT_62_ASTRA_MODEL_ID],
+  },
+  {
+    match: [OPENAI_GPT_62_SOL_MODEL_ID],
+    templateIds: [OPENAI_GPT_62_SOL_MODEL_ID],
+  },
+  {
     match: [OPENAI_GPT_61_TERRA_MODEL_ID],
     templateIds: [OPENAI_GPT_61_TERRA_MODEL_ID, OPENAI_GPT_56_TERRA_MODEL_ID],
   },
@@ -860,6 +878,7 @@ function resolveOpenAIGptForwardCompatModel(ctx: ProviderResolveDynamicModelCont
     modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
     modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
     modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
+    isOpenAIGpt62ModelId(modelId) ||
     modelId === OPENAI_GPT_56_SOL_MODEL_ID ||
     modelId === OPENAI_GPT_56_TERRA_MODEL_ID ||
     modelId === OPENAI_GPT_56_LUNA_MODEL_ID

@@ -419,6 +419,7 @@ export async function prepareCodexAttemptTools(runtime: CodexAttemptRuntime) {
       computerContextEpoch,
       loading: resolveCodexDynamicToolsLoadingForRuntime(pluginConfig, effectiveRuntimeModelId, {
         connectionClass: connection.appServer.connectionClass,
+        nativeToolSurfaceEnabled,
       }),
       directToolNames: resolveCodexDynamicToolDirectNames(
         params,

@@ -7,6 +7,8 @@ import type {
   CodexPluginConfig,
 } from "./config-contracts.js";
 
+export type CodexRuntimeDynamicToolsLoading = CodexDynamicToolsLoading | "namespaced-direct";
+
 /** Tool names owned by Codex app-server and normally excluded from OpenClaw dynamic tools. */
 const CODEX_APP_SERVER_OWNED_DYNAMIC_TOOL_EXCLUDES = [
   "read",
@@ -122,9 +124,21 @@ function resolveCodexDynamicToolsLoadingForModel(
 export function resolveCodexDynamicToolsLoadingForRuntime(
   config: Pick<CodexPluginConfig, "codexDynamicToolsLoading">,
   modelId: string | undefined,
-  options: { connectionClass?: CodexAppServerConnectionClass } = {},
+  options: {
+    connectionClass?: CodexAppServerConnectionClass;
+    nativeToolSurfaceEnabled?: boolean;
+  } = {},
   env: CodexDynamicToolProfileEnv = process.env,
-): CodexDynamicToolsLoading {
+): CodexRuntimeDynamicToolsLoading {
+  const normalizedModelId = normalizeCodexModelId(modelId);
+  // These native models can miss deferred OpenClaw tools. The existing direct
+  // namespace keeps the admitted tools visible without a Code Mode lookup.
+  if (
+    options.nativeToolSurfaceEnabled !== false &&
+    (normalizedModelId === "gpt-6.2-sol" || normalizedModelId === "gpt-6.2-astra")
+  ) {
+    return "namespaced-direct";
+  }
   const loading = resolveCodexDynamicToolsLoadingForModel(config, modelId, env);
   return loading === "searchable" && options.connectionClass === "remote" ? "direct" : loading;
 }

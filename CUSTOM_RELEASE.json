@@ -1,10 +1,10 @@
 {
-  "customRelease": "2026.8.35-E3",
+  "customRelease": "2026.8.35-E4",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-E2",
-  "previousSourceCommit": "9eb1373b125b94bf1cea625fb850ca42fcf8b704",
-  "deployment": "E3 candidate; current production is E2",
+  "previousRelease": "2026.8.35-E3",
+  "previousSourceCommit": "e242b59e0491e5f04baabbd047e2c6447b2a4aa2",
+  "deployment": "E4 candidate; current production is E2",
   "localFixes": [
     "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior."
   ],
@@ -24,7 +24,14 @@
     187282,
     187283,
     187415,
-    168091
+    168091,
+    183217,
+    168985,
+    177681,
+    179603,
+    183352,
+    197119,
+    187797
   ],
   "officialSourceCommits": {
     "168400": "4fcac11846800494f7b25f795d039be1ed505a62",
@@ -85,6 +92,9 @@
   "memoryReset": "Explicit operator command clears derived indexes only; not run during build or deployment",
   "addedModelSupport": {
     "id": "openai/gpt-6.1-terra",
+    "e4Models": ["openai/gpt-6.2-sol", "openai/gpt-6.2-astra"],
+    "e4CodexClient": "0.170.0",
+    "e4CandidateCodexCommand": "/opt/openclaw/codex-0.170.0/codex",
     "source": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
     "defaultModelsChanged": false,
     "subscriptionAvailability": "requires account-scoped discovery and live authenticated inference; static support does not grant account access"

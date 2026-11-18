@@ -1,6 +1,9 @@
 import type { Model } from "@openclaw/llm-core";
 import { describe, expect, it } from "vitest";
-import { buildOpenAIResponsesCompactSystemMessage } from "./openai-responses-params-internal.js";
+import {
+  buildOpenAIResponsesCompactSystemMessage,
+  buildOpenAIResponsesParams,
+} from "./openai-responses-params-internal.js";
 
 const reasoningModel = {
   id: "gpt-5.6-luna",
@@ -41,4 +44,27 @@ describe("buildOpenAIResponsesCompactSystemMessage", () => {
     );
     expect(message.role).toBe("system");
   });
+});
+
+describe("GPT-6.2 Responses payload", () => {
+  it.each(["gpt-6.2-astra", "gpt-6.2-sol"])(
+    "omits unsupported sampling and reasoning options for %s",
+    (id) => {
+      const model = { ...reasoningModel, id };
+      const context = { messages: [{ role: "user" as const, content: "hello", timestamp: 0 }] };
+      const options = { temperature: 0.4, topP: 0.9 };
+      const minimal = buildOpenAIResponsesParams(model, context, {
+        ...options,
+        reasoningEffort: "minimal",
+      });
+      expect(minimal).not.toHaveProperty("temperature");
+      expect(minimal).not.toHaveProperty("top_p");
+      expect(minimal.reasoning?.effort).toBe("low");
+      const disabled = buildOpenAIResponsesParams(model, context, {
+        ...options,
+        reasoningEffort: "none",
+      });
+      expect(disabled.reasoning?.effort).not.toBe("none");
+    },
+  );
 });

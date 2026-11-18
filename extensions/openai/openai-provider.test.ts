@@ -1,5 +1,4 @@
 // Openai tests cover openai provider plugin behavior.
-import fs from "node:fs";
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import type { Context, Model, SimpleStreamOptions } from "openclaw/plugin-sdk/llm";
 import {
@@ -180,18 +179,7 @@ vi.mock("openclaw/plugin-sdk/provider-stream-family", async (importOriginal) => 
   };
 });
 
-const OPENAI_CODEX_MODELS_URL = `${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=${readPinnedCodexClientVersion()}`;
-
-function readPinnedCodexClientVersion(): string {
-  const packageJson = JSON.parse(
-    fs.readFileSync(new URL("../codex/package.json", import.meta.url), "utf8"),
-  ) as { dependencies?: Record<string, unknown> };
-  const version = packageJson.dependencies?.["@openai/codex"];
-  if (typeof version !== "string") {
-    throw new Error("expected an exact @openai/codex dependency");
-  }
-  return version;
-}
+const OPENAI_CODEX_MODELS_URL = `${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=0.170.0`;
 
 async function runWrappedPayloadCase(params: {
   wrap: NonNullable<ReturnType<typeof buildOpenAIProvider>["wrapStreamFn"]>;
@@ -933,8 +921,7 @@ describe("buildOpenAIProvider", () => {
     }
   });
 
-  it("uses the managed Codex package version for OAuth model discovery", async () => {
-    const pinnedVersion = readPinnedCodexClientVersion();
+  it("uses the E4 packaged Codex client version for OAuth model discovery", async () => {
     const fetchGuard: LiveModelCatalogFetchGuard = vi.fn(async (params) => ({
       response: Response.json({ models: [{ slug: "gpt-5.5", visibility: "list" }] }),
       finalUrl: params.url,
@@ -948,7 +935,7 @@ describe("buildOpenAIProvider", () => {
 
     const requestUrl = vi.mocked(fetchGuard).mock.calls[0]?.[0].url;
     expect(new URL(requestUrl ?? "https://placeholder").searchParams.get("client_version")).toBe(
-      pinnedVersion,
+      "0.170.0",
     );
   });
 
@@ -1168,6 +1155,39 @@ describe("buildOpenAIProvider", () => {
     ).not.toContainEqual({ id: "ultra" });
   });
 
+  it("publishes only account-visible GPT-6.2 models and retains live limits", async () => {
+    const fetchGuard: LiveModelCatalogFetchGuard = vi.fn(async (params) => ({
+      response: Response.json({
+        models: [
+          {
+            slug: "gpt-6.2-sol",
+            visibility: "list",
+            supported_reasoning_levels: [{ effort: "low" }, { effort: "ultra" }],
+            context_window: 200_000,
+            max_context_window: 800_000,
+            max_output_tokens: 64_000,
+          },
+          { slug: "gpt-6.2-astra", visibility: "hide" },
+        ],
+      }),
+      finalUrl: params.url,
+      release: async () => undefined,
+    }));
+    const provider = await buildOpenAICodexLiveProviderConfig({
+      discoveryApiKey: "gpt62-account-test-oauth-token",
+      fetchGuard,
+    });
+    expect(provider.models.map(({ id }) => id)).toEqual(["gpt-6.2-sol"]);
+    expect(provider.models[0]).toMatchObject({
+      api: "openai-chatgpt-responses",
+      contextTokens: 200_000,
+      contextWindow: 800_000,
+      maxTokens: 64_000,
+      thinkingLevelMap: { off: null },
+      compat: { supportedReasoningEfforts: ["low", "ultra"] },
+    });
+  });
+
   it("keeps static OpenAI OAuth rows when Codex catalog discovery fails", async () => {
     const release = vi.fn(async () => undefined);
     const fetchGuard: LiveModelCatalogFetchGuard = vi.fn(async () => ({
@@ -1199,6 +1219,8 @@ describe("buildOpenAIProvider", () => {
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-5.6-luna");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6-astra");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.1-terra");
+    expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.2-astra");
+    expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.2-sol");
     expect(provider.models.map((model) => model.id)).toContain("gpt-5.5");
     expect(release).toHaveBeenCalledOnce();
   });
