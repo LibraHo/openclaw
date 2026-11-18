@@ -1,6 +1,7 @@
 // Tests version fast-path output before the full entrypoint loads.
 import { describe, expect, it, vi } from "vitest";
 import { tryHandleRootVersionFastPath } from "./entry.version-fast-path.js";
+import { formatCliVersion } from "./version.js";
 
 vi.mock("./cli/argv.js", () => ({
   isRootHelpInvocation: () => false,
@@ -26,10 +27,12 @@ describe("entry root version fast path", () => {
       () => Promise<{
         VERSION: string;
         resolveCommitHash: (params: { moduleUrl: string }) => string | null;
+        formatCliVersion: typeof formatCliVersion;
       }>
     >(async () => ({
       VERSION: "9.9.9-test",
       resolveCommitHash: vi.fn(() => "abc1234"),
+      formatCliVersion,
     }));
 
     expect(
@@ -48,6 +51,7 @@ describe("entry root version fast path", () => {
     resolveVersion.mockResolvedValueOnce({
       VERSION: "9.9.9-test",
       resolveCommitHash: vi.fn(() => null),
+      formatCliVersion,
     });
 
     expect(

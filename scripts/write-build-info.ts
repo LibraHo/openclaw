@@ -22,6 +22,7 @@ type ExecFileSync = (
 
 export type BuildInfo = {
   version: string | null;
+  customRelease?: string;
   commit: string | null;
   builtAt: string;
   buildId: string;
@@ -44,6 +45,26 @@ function readPackageVersion(rootDir: string): string | null {
   } catch {
     return null;
   }
+}
+
+function readCustomRelease(rootDir: string, version: string | null): string | undefined {
+  try {
+    const { upstreamVersion, customRelease } = JSON.parse(
+      fs.readFileSync(path.join(rootDir, "CUSTOM_RELEASE.json"), "utf8"),
+    ) as { upstreamVersion?: unknown; customRelease?: unknown };
+    if (
+      version &&
+      upstreamVersion === version &&
+      typeof customRelease === "string" &&
+      customRelease.startsWith(version + "-") &&
+      /^[A-Z][0-9]{0,6}$/u.test(customRelease.slice(version.length + 1))
+    ) {
+      return customRelease;
+    }
+  } catch {
+    // Upstream builds do not have a custom release manifest.
+  }
+  return undefined;
 }
 
 export function normalizeBuildCommit(raw: string, source = "GIT_COMMIT"): string {
@@ -113,8 +134,10 @@ export function resolveBuildInfo(options: ResolveBuildInfoOptions = {}): BuildIn
   if (releaseFlag && releaseFlag !== "1") {
     throw new Error("OPENCLAW_CONTROL_UI_RELEASE_BUILD must be 1 when set");
   }
+  const version = readPackageVersion(rootDir);
+  const customRelease = readCustomRelease(rootDir, version);
   const buildId = normalizeControlUiBuildInfo({
-    version: readPackageVersion(rootDir),
+    version,
     commit,
     builtAt,
     release: releaseFlag === "1",
@@ -122,10 +145,11 @@ export function resolveBuildInfo(options: ResolveBuildInfoOptions = {}): BuildIn
   }).buildId;
 
   return {
-    version: readPackageVersion(rootDir),
+    version,
     commit,
     builtAt,
     buildId,
+    ...(customRelease ? { customRelease } : {}),
   };
 }
 

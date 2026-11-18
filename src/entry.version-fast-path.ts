@@ -13,6 +13,7 @@ export function tryHandleRootVersionFastPath(
     resolveVersion?: () => Promise<{
       VERSION: string;
       resolveCommitHash: (params: { moduleUrl: string }) => string | null;
+      formatCliVersion: (version: string, commit: string | null) => string;
     }>;
   } = {},
 ): boolean {
@@ -45,17 +46,17 @@ export function tryHandleRootVersionFastPath(
   const resolveVersion =
     deps.resolveVersion ??
     (async () => {
-      const [{ VERSION }, { resolveCommitHash }] = await Promise.all([
+      const [{ VERSION, formatCliVersion }, { resolveCommitHash }] = await Promise.all([
         import("./version.js"),
         import("./infra/git-commit.js"),
       ]);
-      return { VERSION, resolveCommitHash };
+      return { VERSION, formatCliVersion, resolveCommitHash };
     });
 
   resolveVersion()
-    .then(({ VERSION, resolveCommitHash }) => {
+    .then(({ VERSION, formatCliVersion, resolveCommitHash }) => {
       const commit = resolveCommitHash({ moduleUrl: deps.moduleUrl ?? import.meta.url });
-      output(commit ? `OpenClaw ${VERSION} (${commit})` : `OpenClaw ${VERSION}`);
+      output(formatCliVersion(VERSION, commit));
       exit(0);
     })
     .catch(onError);

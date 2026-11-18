@@ -11,6 +11,7 @@ const buildCommit = "1234567890abcdef1234567890abcdef12345678";
 
 type LauncherVersionFixtureOptions = {
   buildCommit?: string;
+  customRelease?: string;
   checkout?: "directory" | "linked";
   packageCommit?: string;
   pendingLifecycle?: "complete" | "fail";
@@ -56,7 +57,11 @@ async function makeLauncherVersionFixture(
   if (options.buildCommit) {
     await fs.writeFile(
       path.join(fixtureRoot, "dist", "build-info.json"),
-      JSON.stringify({ version: packageVersion, commit: options.buildCommit }),
+      JSON.stringify({
+        version: packageVersion,
+        commit: options.buildCommit,
+        customRelease: options.customRelease,
+      }),
     );
   }
 
@@ -159,6 +164,22 @@ describe("openclaw launcher version provenance", () => {
       fs.access(path.join(fixtureRoot, ".openclaw-lifecycle-pending")),
     ).rejects.toHaveProperty("code", "ENOENT");
   });
+
+  it.each(["E3", "E4"])(
+    "prints custom release %s alongside the canonical version",
+    async (label) => {
+      const customRelease = `${packageVersion}-${label}`;
+      const fixtureRoot = await makeLauncherVersionFixture(fixtureRoots, {
+        buildCommit,
+        customRelease,
+      });
+      const result = runLauncherVersion(fixtureRoot);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(
+        `OpenClaw ${packageVersion} (${buildCommit.slice(0, 7)}) [${customRelease}]\n`,
+      );
+    },
+  );
 
   it("fails closed before reporting a version when package lifecycle completion fails", async () => {
     const fixtureRoot = await makeLauncherVersionFixture(fixtureRoots, {

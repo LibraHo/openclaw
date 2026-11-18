@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSuiteTempRootTracker } from "./test-helpers/temp-dir.js";
 import {
   VERSION,
+  formatCliVersion,
   readBuildIdFromBuildInfoForModuleUrl,
   readVersionFromBuildInfoForModuleUrl,
   resolveCompatibilityHostVersion,
@@ -52,6 +53,18 @@ function expectVersionMetadataToBeMissing(moduleUrl: string) {
 }
 
 describe("version resolution", () => {
+  it("shows the packaged custom release alongside the base version", async () => {
+    await withVersionFixtureDir(async (root) => {
+      const moduleUrl = await ensureModuleFixture(root);
+      await writeJsonFixture(root, "dist/build-info.json", { customRelease: "2026.8.35-E4" });
+      expect(formatCliVersion("2026.8.35", null, moduleUrl)).toBe(
+        "OpenClaw 2026.8.35 [2026.8.35-E4]",
+      );
+      expect(formatCliVersion("2026.9.1", "abc1234", moduleUrl)).toBe(
+        "OpenClaw 2026.9.1 (abc1234)",
+      );
+    });
+  });
   it("resolves package version from nested dist/plugin-sdk module URL", async () => {
     await withVersionFixtureDir(async (root) => {
       await writeJsonFixture(root, "package.json", { name: "openclaw", version: "1.2.3" });

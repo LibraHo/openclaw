@@ -46,15 +46,18 @@ function readVersionFromJsonCandidates(
   }
 }
 
-function readBuildIdFromJsonCandidates(moduleUrl: string): string | null {
+function readBuildStringFromJsonCandidates(
+  moduleUrl: string,
+  field: "buildId" | "customRelease",
+): string | null {
   try {
     const require = createRequire(moduleUrl);
     for (const candidate of BUILD_INFO_CANDIDATES) {
       try {
-        const parsed = require(candidate) as { buildId?: unknown };
-        const buildId = normalizeOptionalString(parsed.buildId);
-        if (buildId && buildId.length <= 96) {
-          return buildId;
+        const parsed = require(candidate) as Partial<Record<typeof field, unknown>>;
+        const value = normalizeOptionalString(parsed[field]);
+        if (value && value.length <= 96) {
+          return value;
         }
       } catch {
         // ignore missing or unreadable candidate
@@ -87,7 +90,21 @@ export function readVersionFromBuildInfoForModuleUrl(moduleUrl: string): string 
 }
 
 export function readBuildIdFromBuildInfoForModuleUrl(moduleUrl: string): string | null {
-  return readBuildIdFromJsonCandidates(moduleUrl);
+  return readBuildStringFromJsonCandidates(moduleUrl, "buildId");
+}
+
+export function formatCliVersion(
+  version: string,
+  commit: string | null,
+  moduleUrl = import.meta.url,
+): string {
+  const release = readBuildStringFromJsonCandidates(moduleUrl, "customRelease");
+  const suffix =
+    release?.startsWith(version + "-") &&
+    /^[A-Z][0-9]{0,6}$/u.test(release.slice(version.length + 1))
+      ? ` [${release}]`
+      : "";
+  return `OpenClaw ${version}${commit ? ` (${commit})` : ""}${suffix}`;
 }
 
 export function resolveVersionFromModuleUrl(moduleUrl: string): string | null {

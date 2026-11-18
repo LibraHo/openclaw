@@ -35,7 +35,7 @@ describe("write-build-info", () => {
     });
 
     expect(execFileSync).not.toHaveBeenCalled();
-    expect(path.relative(rootDir, outputPath)).toBe("dist/build-info.json");
+    expect(path.relative(rootDir, outputPath)).toBe(path.join("dist", "build-info.json"));
     expect(JSON.parse(fs.readFileSync(outputPath, "utf8"))).toEqual({
       version: "2026.7.10",
       commit: "abcdef0123456789abcdef0123456789abcdef01",
@@ -65,6 +65,20 @@ describe("write-build-info", () => {
       cwd: rootDir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+    });
+  });
+
+  it("records the custom release separately from the package version", () => {
+    const rootDir = createPackage("2026.8.35");
+    fs.writeFileSync(
+      path.join(rootDir, "CUSTOM_RELEASE.json"),
+      JSON.stringify({ upstreamVersion: "2026.8.35", customRelease: "2026.8.35-E4" }),
+    );
+
+    const outputPath = writeBuildInfo({ rootDir, env: { GIT_COMMIT: "a".repeat(40) } });
+    expect(JSON.parse(fs.readFileSync(outputPath, "utf8"))).toMatchObject({
+      version: "2026.8.35",
+      customRelease: "2026.8.35-E4",
     });
   });
 

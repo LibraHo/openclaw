@@ -34,6 +34,7 @@ vi.mock("../banner.js", () => ({
 
 vi.mock("../../infra/git-commit.js", () => ({
   resolveCommitHash: resolveCommitHashMock,
+  resolveLoadedCommitHash: () => null,
 }));
 
 vi.mock("../cli-name.js", () => ({

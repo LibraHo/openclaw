@@ -590,9 +590,16 @@ function tryOutputLauncherVersion(argv) {
     if (!isLauncherVersionFastPathArgv(argv)) {
       return false;
     }
-    const version = resolveLauncherVersion();
-    const commit = resolveLauncherCommit();
-    process.stdout.write(commit ? `OpenClaw ${version} (${commit})\n` : `OpenClaw ${version}\n`);
+    const buildInfo = readLauncherJson("./dist/build-info.json");
+    const version = resolveLauncherVersion(buildInfo);
+    const commit = resolveLauncherCommit(buildInfo);
+    const customRelease = normalizeLauncherMetadataValue(buildInfo?.customRelease);
+    const releaseSuffix =
+      customRelease?.startsWith(version + "-") &&
+      /^[A-Z][0-9]{0,6}$/u.test(customRelease.slice(version.length + 1))
+        ? ` [${customRelease}]`
+        : "";
+    process.stdout.write(`OpenClaw ${version}${commit ? ` (${commit})` : ""}${releaseSuffix}\n`);
     return true;
   } catch {
     return false;
@@ -616,13 +623,12 @@ function readLauncherJson(relativePath) {
   }
 }
 
-function resolveLauncherVersion() {
+function resolveLauncherVersion(buildInfo) {
   const packageJson = readLauncherJson("./package.json");
   const packageVersion = normalizeLauncherMetadataValue(packageJson?.version);
   if (packageVersion) {
     return packageVersion;
   }
-  const buildInfo = readLauncherJson("./dist/build-info.json");
   const buildVersion = normalizeLauncherMetadataValue(buildInfo?.version);
   if (buildVersion) {
     return buildVersion;
@@ -630,13 +636,13 @@ function resolveLauncherVersion() {
   return normalizeLauncherMetadataValue(process.env.OPENCLAW_BUNDLED_VERSION) ?? "0.0.0";
 }
 
-function resolveLauncherCommit() {
+function resolveLauncherCommit(buildInfo) {
   const envCommit = formatLauncherCommit(process.env.GIT_COMMIT ?? process.env.GIT_SHA);
   if (envCommit) {
     return envCommit;
   }
   return (
-    formatLauncherCommit(readLauncherJson("./dist/build-info.json")?.commit) ??
+    formatLauncherCommit(buildInfo?.commit) ??
     readLauncherGitCommit() ??
     formatLauncherCommit(readLauncherJson("./package.json")?.gitHead) ??
     formatLauncherCommit(readLauncherJson("./package.json")?.githead)
