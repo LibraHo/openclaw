@@ -26,6 +26,17 @@ type ResponsePrefix = {
   truncated: boolean;
 };
 
+/** Keep the diagnostic message within the normal display budget. */
+export function formatMemoryHostErrorPreview(
+  text: string,
+  maxChars = DEFAULT_ERROR_BODY_MAX_CHARS,
+  truncated = false,
+): string {
+  return truncated || text.length > maxChars
+    ? `${truncateUtf16Safe(text, maxChars)}${TRUNCATED_SUFFIX}`
+    : text;
+}
+
 /** Read a small collapsed text snippet from a response body. */
 export async function readMemoryHostResponseTextSnippet(
   res: Response,
@@ -45,10 +56,7 @@ export async function readMemoryHostResponseTextSnippet(
   if (!collapsed) {
     return "";
   }
-  if (prefix.truncated || collapsed.length > maxChars) {
-    return `${truncateUtf16Safe(collapsed, maxChars)}${TRUNCATED_SUFFIX}`;
-  }
-  return collapsed;
+  return formatMemoryHostErrorPreview(collapsed, maxChars, prefix.truncated);
 }
 
 /** Read and parse JSON while enforcing a hard byte limit. */

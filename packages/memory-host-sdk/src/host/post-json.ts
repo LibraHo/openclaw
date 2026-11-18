@@ -3,6 +3,7 @@ import { formatErrorMessage } from "./error-utils.js";
 import type { SsrFPolicy } from "./openclaw-runtime-network.js";
 import { withRemoteHttpResponse } from "./remote-http.js";
 import {
+  formatMemoryHostErrorPreview,
   readMemoryHostResponseTextSnippet,
   readResponseJsonWithLimit,
 } from "./response-snippet.js";
@@ -19,6 +20,7 @@ export async function postJson<T>(params: {
   body: unknown;
   errorPrefix: string;
   attachStatus?: boolean;
+  captureErrorBody?: boolean;
   maxResponseBytes?: number;
   parse: (payload: unknown) => T | Promise<T>;
 }): Promise<T> {
@@ -34,14 +36,22 @@ export async function postJson<T>(params: {
     },
     onResponse: async (res) => {
       if (!res.ok) {
-        const text = await readMemoryHostResponseTextSnippet(res, { signal: params.signal });
+        const keepErrorBody = params.captureErrorBody && res.status === 400;
+        const text = await readMemoryHostResponseTextSnippet(res, {
+          signal: params.signal,
+          ...(keepErrorBody ? { maxChars: 4_000 } : {}),
+        });
+        const preview = keepErrorBody ? formatMemoryHostErrorPreview(text) : text;
         const err = new Error(
-          `${params.errorPrefix}: ${res.status} ${formatErrorMessage(text)}`,
+          `${params.errorPrefix}: ${res.status} ${formatErrorMessage(preview)}`,
         ) as Error & {
           status?: number;
         };
         if (params.attachStatus) {
           err.status = res.status;
+        }
+        if (keepErrorBody && text !== preview) {
+          Object.defineProperty(err, "errorBody", { value: text });
         }
         throw err;
       }

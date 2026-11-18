@@ -398,11 +398,11 @@ export function registerCronEditCommand(cron: Command) {
               failureAlert.after = after;
             }
             if (hasFailureAlertChannel) {
-              failureAlert.channel = normalizeOptionalLowercaseString(opts.failureAlertChannel);
+              failureAlert.channel =
+                normalizeOptionalLowercaseString(opts.failureAlertChannel) ?? null;
             }
             if (hasFailureAlertTo) {
-              const to = normalizeOptionalString(opts.failureAlertTo) ?? "";
-              failureAlert.to = to ? to : undefined;
+              failureAlert.to = normalizeOptionalString(opts.failureAlertTo) ?? null;
             }
             if (hasFailureAlertCooldown) {
               let cooldownMs: number;
@@ -424,8 +424,7 @@ export function registerCronEditCommand(cron: Command) {
               failureAlert.mode = mode;
             }
             if (hasFailureAlertAccountId) {
-              const accountId = normalizeOptionalString(opts.failureAlertAccountId) ?? "";
-              failureAlert.accountId = accountId ? accountId : undefined;
+              failureAlert.accountId = normalizeOptionalString(opts.failureAlertAccountId) ?? null;
             }
             patch.failureAlert = failureAlert;
           }

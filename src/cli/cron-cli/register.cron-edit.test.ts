@@ -86,6 +86,39 @@ describe("cron edit command", () => {
     }
   });
 
+  it("keeps explicit failure-alert clears in the serialized RPC patch", async () => {
+    await createCronProgram().parseAsync(
+      [
+        "edit",
+        "job-1",
+        "--failure-alert-channel",
+        "",
+        "--failure-alert-to",
+        " ",
+        "--failure-alert-account-id",
+        "",
+      ],
+      { from: "user" },
+    );
+    const update = callGatewayFromCli.mock.calls.find(([method]) => method === "cron.update");
+    expect(JSON.parse(JSON.stringify(update?.[2]))).toEqual({
+      id: "job-1",
+      patch: { failureAlert: { channel: null, to: null, accountId: null } },
+    });
+  });
+
+  it("normalizes a nonempty alert destination and only clears named fields", async () => {
+    await createCronProgram().parseAsync(
+      ["edit", "job-1", "--failure-alert-channel", " Telegram ", "--failure-alert-to", ""],
+      { from: "user" },
+    );
+    const update = callGatewayFromCli.mock.calls.find(([method]) => method === "cron.update");
+    expect(JSON.parse(JSON.stringify(update?.[2]))).toEqual({
+      id: "job-1",
+      patch: { failureAlert: { channel: "telegram", to: null } },
+    });
+  });
+
   it("updates the human-readable display name without changing the job name", async () => {
     await createCronProgram().parseAsync(["edit", "job-1", "--display-name", "Daily summary"], {
       from: "user",

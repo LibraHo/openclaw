@@ -90,6 +90,44 @@ describe("applyJobPatch schedule retention", () => {
   });
 });
 
+describe("one-shot schedule retention and alert clearing", () => {
+  it.each([
+    { kind: "every", everyMs: 60_000 },
+    { kind: "cron", expr: "0 * * * *" },
+  ] as const)("clears inherited on-exit cleanup when switching to $kind", (schedule) => {
+    const job = makeJob({ schedule: { kind: "on-exit", command: "true" }, deleteAfterRun: true });
+    applyJobPatch(job, { schedule });
+    expect(job.schedule.kind).toBe(schedule.kind);
+    expect(Object.hasOwn(job, "deleteAfterRun")).toBe(false);
+  });
+
+  it.each([true, false])(
+    "keeps explicit cleanup %s on conversion from on-exit",
+    (deleteAfterRun) => {
+      const job = makeJob({ schedule: { kind: "on-exit", command: "true" }, deleteAfterRun: true });
+      applyJobPatch(job, { schedule: { kind: "every", everyMs: 60_000 }, deleteAfterRun });
+      expect(job.deleteAfterRun).toBe(deleteAfterRun);
+    },
+  );
+
+  it("clears the failure destination while preserving other policy through storage", () => {
+    const job = makeJob({
+      failureAlert: {
+        channel: "telegram",
+        to: "-123",
+        accountId: "example",
+        after: 2,
+        cooldownMs: 0,
+      },
+    });
+    applyJobPatch(job, { failureAlert: { channel: null, to: null, accountId: null } });
+    expect(projectCronJobThroughStorageCodec(job).failureAlert).toEqual({
+      after: 2,
+      cooldownMs: 0,
+    });
+  });
+});
+
 describe("schedule activation ownership", () => {
   it("ignores caller-supplied activation state during creation", () => {
     const now = Date.parse("2026-07-30T00:00:00.000Z");

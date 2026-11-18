@@ -24,6 +24,7 @@ export async function fetchRemoteEmbeddingVectors(params: {
     signal: params.signal,
     body: params.body,
     errorPrefix: params.errorPrefix,
+    captureErrorBody: true,
     parse: (payload) => {
       const input = asOptionalRecord(params.body)?.input;
       return readEmbeddingVectors(

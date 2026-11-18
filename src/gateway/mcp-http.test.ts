@@ -1,7 +1,20 @@
 // MCP HTTP tests cover gateway-scoped tool listing and invocation over the
 // JSON-RPC surface, including hook filtering and context propagation.
-import { request } from "node:http";
+import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const createdLoopbackServers = vi.hoisted(() => [] as Server[]);
+vi.mock("node:http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:http")>();
+  return {
+    ...actual,
+    createServer: (...args: Parameters<typeof actual.createServer>) => {
+      const listener = actual.createServer(...args);
+      createdLoopbackServers.push(listener);
+      return listener;
+    },
+  };
+});
 import {
   createOperationalRunInstanceRef,
   prepareAgentRunAdmission,
@@ -2969,6 +2982,73 @@ describe("mcp loopback server", () => {
 
     await closeMcpLoopbackServer();
     expect(getActiveMcpLoopbackRuntime()).toBeUndefined();
+  });
+
+  it("recreates the owned listener after an unexpected local close", async () => {
+    const previous = await ensureMcpLoopbackServer(0);
+    const listener = createdLoopbackServers.at(-1);
+    if (!listener) throw new Error("missing underlying loopback listener");
+    await new Promise<void>((resolve, reject) =>
+      listener.close((error) => (error ? reject(error) : resolve())),
+    );
+
+    const retired = getActiveMcpLoopbackRuntime() === undefined;
+    const successor = await ensureMcpLoopbackServer(0);
+    if (successor !== previous) {
+      server = successor;
+    } else {
+      await closeMcpLoopbackServer().catch(() => undefined);
+    }
+    expect(retired).toBe(true);
+    expect(successor).not.toBe(previous);
+    const current = getActiveMcpLoopbackRuntime();
+    expect(current?.port).toBe(successor.port);
+    expect(
+      (
+        await sendRaw({
+          port: successor.port,
+          token: current?.ownerToken,
+          headers: { "content-type": "application/json" },
+          body: mcpToolsListBody(),
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("signals a cooperating in-flight tool when the listener shuts down", async () => {
+    let resolveStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
+    let cancelledByShutdown = false;
+    mockScopedTools([
+      makeMessageTool({
+        execute: async (_id, _params, signal) => {
+          const abortSignal = signal instanceof AbortSignal ? signal : undefined;
+          await new Promise<void>((resolve) => {
+            const onAbort = () => {
+              cancelledByShutdown = true;
+              clearTimeout(deadline);
+              resolve();
+            };
+            const deadline = setTimeout(() => {
+              abortSignal?.removeEventListener("abort", onAbort);
+              resolve();
+            }, 150);
+            abortSignal?.addEventListener("abort", onAbort, { once: true });
+            resolveStarted();
+          });
+          return { content: [{ type: "text", text: "cooperating test tool finished" }] };
+        },
+      }),
+    ]);
+    const { runtime } = await startLoopbackServerForTest();
+    const call = sendMainSessionToolCall({ token: runtime.ownerToken });
+    await started;
+    await closeMcpLoopbackServer();
+    server = undefined;
+    await call;
+    expect(cancelledByShutdown).toBe(true);
   });
 
   it("returns 401 when the bearer token is missing", async () => {

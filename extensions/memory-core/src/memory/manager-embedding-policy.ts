@@ -1,4 +1,5 @@
 // Memory Core plugin module implements manager embedding policy behavior.
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
 import {
   estimateStructuredEmbeddingInputBytes,
@@ -54,11 +55,16 @@ const RETRYABLE_MEMORY_EMBEDDING_SERVICE_ERROR_RE =
 const RETRYABLE_MEMORY_EMBEDDING_TRANSPORT_ERROR_RE =
   /(fetch failed|other side closed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|UND_ERR_|socket hang up|socket terminated|network error|read ECONN|timed out|connection (?:reset|refused|aborted|timed out)|EHOSTUNREACH|ENETUNREACH|ECONNABORTED|EAI_AGAIN)/i;
 
+const MEMORY_EMBEDDING_INPUT_LIMIT_RE =
+  /\bembeddings (?:api input limit exceeded:\s*max\s+\d+\s*,\s*got\s+\d+|max input length is\s+\d+)\b/i;
 const SPLITTABLE_MEMORY_EMBEDDING_BATCH_ERROR_RE =
-  /(request_headers_too_large|request header fields too large|other side closed|ECONNRESET|EPIPE|UND_ERR_SOCKET|socket hang up|socket terminated|read ECONN|connection (?:reset|aborted)|\bembeddings (?:api input limit exceeded:\s*max\s+\d+\s*,\s*got\s+\d+|max input length is\s+\d+)\b)/i;
+  /(request_headers_too_large|request header fields too large|other side closed|ECONNRESET|EPIPE|UND_ERR_SOCKET|socket hang up|socket terminated|read ECONN|connection (?:reset|aborted))/i;
 
 export function isSplittableMemoryEmbeddingBatchError(message: string): boolean {
-  return SPLITTABLE_MEMORY_EMBEDDING_BATCH_ERROR_RE.test(message);
+  return (
+    SPLITTABLE_MEMORY_EMBEDDING_BATCH_ERROR_RE.test(message) ||
+    MEMORY_EMBEDDING_INPUT_LIMIT_RE.test(message)
+  );
 }
 
 export function isRetryableMemoryEmbeddingError(message: string): boolean {
@@ -117,7 +123,14 @@ export async function runMemoryEmbeddingBatchRetryWithSplit<TInput, TOutput>(par
     });
   } catch (err) {
     const message = formatErrorMessage(err);
-    if (params.items.length <= 1 || !params.isSplittable(message)) {
+    const body = asOptionalRecord(err)?.errorBody;
+    // Only promote a provider's explicit input cap from the bounded diagnostic.
+    const inputLimit =
+      typeof body === "string" ? body.match(MEMORY_EMBEDDING_INPUT_LIMIT_RE)?.[0] : undefined;
+    if (
+      params.items.length <= 1 ||
+      (!params.isSplittable(message) && !(inputLimit && params.isSplittable(inputLimit)))
+    ) {
       throw err;
     }
 

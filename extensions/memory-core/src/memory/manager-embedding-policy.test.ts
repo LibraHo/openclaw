@@ -1,4 +1,5 @@
 // Memory Core tests cover manager embedding policy plugin behavior.
+import { fetchRemoteEmbeddingVectors } from "openclaw/plugin-sdk/memory-core-host-engine-embeddings";
 import { sleepWithAbort } from "openclaw/plugin-sdk/runtime-env";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -21,6 +22,68 @@ function chunk(text: string) {
 }
 
 describe("memory embedding policy", () => {
+  it("recovers an ordered embedding batch when the upstream HTTP limit follows the preview", async () => {
+    const batches: number[] = [];
+    const inputs = Array.from({ length: 12 }, (_, index) => String(index));
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const { input } = JSON.parse(String(init?.body)) as { input: string[] };
+      batches.push(input.length);
+      if (input.length > 6) {
+        return new Response(
+          JSON.stringify({
+            error: `${"x".repeat(1100)} embeddings max input length is 6`,
+          }),
+          { status: 400 },
+        );
+      }
+      return Response.json({ data: input.map((value) => ({ embedding: [Number(value)] })) });
+    };
+    const backoff = vi.fn(async () => {});
+    const run = (items: string[]) =>
+      fetchRemoteEmbeddingVectors({
+        url: "http://127.0.0.1:9311/v1/embeddings",
+        ssrfPolicy: { allowedHostnames: ["127.0.0.1"] },
+        fetchImpl,
+        headers: {},
+        body: { input: items },
+        errorPrefix: "embedding fixture failed",
+      });
+    await expect(
+      runMemoryEmbeddingBatchRetryWithSplit({
+        items: inputs,
+        run,
+        isRetryable: isRetryableMemoryEmbeddingError,
+        isSplittable: isSplittableMemoryEmbeddingBatchError,
+        waitForRetry: backoff,
+        maxAttempts: 2,
+        baseDelayMs: 1,
+      }),
+    ).resolves.toEqual(inputs.map((value) => [Number(value)]));
+    expect(batches).toEqual([12, 6, 6]);
+    expect(backoff).not.toHaveBeenCalled();
+  });
+
+  it("does not split a permanent provider error whose hidden diagnostic mentions transport", async () => {
+    const error = new Error("embedding fixture failed: 400 invalid input");
+    Object.defineProperty(error, "errorBody", { value: "old upstream ECONNRESET note" });
+    const run = vi.fn(async () => {
+      throw error;
+    });
+
+    await expect(
+      runMemoryEmbeddingBatchRetryWithSplit({
+        items: ["first", "second"],
+        run,
+        isRetryable: isRetryableMemoryEmbeddingError,
+        isSplittable: isSplittableMemoryEmbeddingBatchError,
+        waitForRetry: async () => {},
+        maxAttempts: 2,
+        baseDelayMs: 1,
+      }),
+    ).rejects.toBe(error);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it("splits large files across multiple embedding batches", () => {
     const line = "a".repeat(4200);
     const batches = buildMemoryEmbeddingBatches([chunk(line), chunk(line)], 8000);

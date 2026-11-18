@@ -177,6 +177,7 @@ async function startMcpLoopbackServer(port = 0): Promise<{
   // GET notification streams are intentionally long-lived; shutdown must end
   // them itself before waiting for httpServer.close() to drain active responses.
   const activeSseResponses = new Set<ServerResponse>();
+  const serverAbort = new AbortController();
 
   const trackSseResponse = (res: ServerResponse): void => {
     activeSseResponses.add(res);
@@ -406,7 +407,7 @@ async function startMcpLoopbackServer(port = 0): Promise<{
                     agentId: scopedTools.agentId,
                   }),
                 },
-                signal: requestAbort.signal,
+                signal: AbortSignal.any([requestAbort.signal, serverAbort.signal]),
                 authorizeToolCall,
                 onToolCallPrepared: cliCaptureHandle
                   ? ({ toolName: preparedToolName, args }) => {
@@ -534,32 +535,46 @@ async function startMcpLoopbackServer(port = 0): Promise<{
   setActiveMcpLoopbackRuntime({ port: address.port, ownerToken, nonOwnerToken });
   logDebug(`mcp loopback listening on 127.0.0.1:${address.port}`);
 
+  let retired = false;
+  let closing: Promise<void> | undefined;
+  const retire = () => {
+    if (retired) {
+      return;
+    }
+    retired = true;
+    clearActiveMcpLoopbackRuntimeByOwnerToken(ownerToken);
+    revokeMcpLoopbackClientGrantsForRuntime(ownerToken);
+    unregisterGrantRevocation();
+    toolCache.clear();
+    serverAbort.abort();
+  };
+
   const server: McpLoopbackServer = {
     port: address.port,
     close: () => {
-      // Stop admitting this runtime's child grants before draining accepted
-      // requests. A delayed old-server close cannot revoke a successor runtime.
-      clearActiveMcpLoopbackRuntimeByOwnerToken(ownerToken);
-      revokeMcpLoopbackClientGrantsForRuntime(ownerToken);
-      unregisterGrantRevocation();
-      toolCache.clear();
-      return new Promise<void>((resolve, reject) => {
-        httpServer.close((error) => {
-          if (!error) {
-            if (activeMcpLoopbackServer === server) {
-              activeMcpLoopbackServer = undefined;
-            }
-          }
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
+      if (closing) {
+        return closing;
+      }
+      if (retired) {
+        return Promise.resolve();
+      }
+      retire();
+      closing = new Promise<void>((resolve, reject) => {
+        httpServer.close((error) => (error ? reject(error) : resolve()));
         closeActiveSseResponses();
       });
+      return closing;
     },
   };
+  httpServer.once("close", () => {
+    if (!retired && activeMcpLoopbackServer === server) {
+      logWarn("mcp-loopback: listener closed unexpectedly; the next run will restart it");
+    }
+    retire();
+    if (activeMcpLoopbackServer === server) {
+      activeMcpLoopbackServer = undefined;
+    }
+  });
   return server;
 }
 
