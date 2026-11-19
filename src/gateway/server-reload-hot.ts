@@ -130,6 +130,7 @@ export function createGatewayReloadHandlers(params: GatewayReloadHandlerParams) 
         ...(params.resolveGatewayContext
           ? { resolveGatewayContext: params.resolveGatewayContext }
           : {}),
+        resolvePluginRegistry: params.resolvePluginRegistry,
       });
       if (
         state.cronState.cronEnabled &&

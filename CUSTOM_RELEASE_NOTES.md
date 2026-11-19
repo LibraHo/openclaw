@@ -1,3 +1,11 @@
+# Custom OpenClaw 2026.8.35-F
+
+- Open the bare `/model` menu using the prepared catalog. Explicit model selections continue to use the existing validation path.
+- Reuse the Gateway's loaded plugin registry for compatible scheduled triggers and refresh cached preparation when the registry changes (#166991).
+- Let embedded and Codex agents search eligible installed skills and read an exact named skill on demand. Search uses descriptions and can find eligible skills omitted from the prompt by its size limit (#158090, #158091).
+- Add GPT-6 Luna (`openai/gpt-6-luna`) as an optional model. Subscription availability follows account discovery and model selection follows the configured allowlist.
+- Stamp `2026.8.35-F` in the compiled build metadata and append it to `openclaw --version` output.
+
 # Custom OpenClaw 2026.8.35-E4
 
 - Add GPT-6.2 Sol and Astra for explicit selection. Keep subscription model availability tied to the account. For these native models, expose admitted ordinary tools through the existing direct-only namespace. The candidate carries the separately selectable Codex 0.170.0 binary.

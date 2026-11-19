@@ -1,13 +1,19 @@
 {
-  "customRelease": "2026.8.35-E4",
+  "customRelease": "2026.8.35-F",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-E3",
-  "previousSourceCommit": "e242b59e0491e5f04baabbd047e2c6447b2a4aa2",
-  "deployment": "E4 candidate; current production is E2",
+  "previousRelease": "2026.8.35-E4",
+  "previousSourceCommit": "7de41ece2d1ac51e65199cb152a384a5af905349",
+  "deployment": "F candidate",
   "localFixes": [
-    "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior."
+    "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior.",
+    "The bare /model command uses the prepared model catalog and skips provider discovery while composing the menu."
   ],
+  "fBackports": {
+    "166991": "Reuse the live Gateway plugin registry for compatible scheduled trigger work and invalidate preparation on registry replacement.",
+    "158090": "Search the eligible installed skill catalog and open an exact skill by name on demand.",
+    "158091": "Expose the same installed skill tools through the existing embedded and Codex tool authorization paths."
+  },
   "addedOfficialPRs": [
     160433,
     185310,
@@ -59,7 +65,10 @@
     "168011": "76b6975b0dca15538bd580631882ecc94a35292a",
     "169202": "6d624f3af2a1dbcdcbbc81c235846df6ccb6a29d",
     "171564": "2e084ea7cb6232dfb893cf02b9b4ee2df10d1394",
-    "141484": "7ac87c0a461931f8d83422c08f0ea39daca816ac"
+    "141484": "7ac87c0a461931f8d83422c08f0ea39daca816ac",
+    "166991": "3e16525c4d672a0522e43dcf599fa4f5edb4850a",
+    "158090": "4f8c9d8f782e89d93d810cdc5bdb271ce0dd1125",
+    "158091": "b5b1029990fdaae21c99fce2400dcfc9a5ddd2e1"
   },
   "preservedOfficialPRs": [
     168400,
@@ -93,6 +102,7 @@
   "addedModelSupport": {
     "id": "openai/gpt-6.1-terra",
     "e4Models": ["openai/gpt-6.2-sol", "openai/gpt-6.2-astra"],
+    "fModels": ["openai/gpt-6-luna"],
     "e4CodexClient": "0.170.0",
     "e4CandidateCodexCommand": "/opt/openclaw/codex-0.170.0/codex",
     "source": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",

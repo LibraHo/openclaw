@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import {
   resolveAgentConfig,
@@ -44,8 +45,13 @@ import { parseDurationMs } from "../cli/parse-duration.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { formatErrorMessageWithCode } from "../infra/errors.js";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
+import { getCurrentPluginMetadataSnapshot } from "../plugins/current-plugin-metadata-snapshot.js";
 import type { PluginRegistry } from "../plugins/registry-types.js";
-import { withPluginRuntimeRegistryScope } from "../plugins/runtime/gateway-request-scope.js";
+import {
+  getPluginRuntimeGatewayRequestScope,
+  withPluginRuntimeRegistryScope,
+} from "../plugins/runtime/gateway-request-scope.js";
+import { getPluginRuntimeLoadContext } from "../plugins/runtime/load-context.js";
 import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import {
@@ -110,6 +116,7 @@ type CronTriggerEvaluatorDeps = {
 type TriggerRuntimeCacheEntry = {
   promise: Promise<PreparedTriggerRuntime>;
   configEpoch: OpenClawConfig;
+  ownerRegistry?: PluginRegistry;
   agentId: string;
   toolsAllowKey: string;
 };
@@ -120,7 +127,7 @@ function resolveTriggerAgentId(config: OpenClawConfig, agentId?: string): string
 
 async function prepareTriggerRuntime(
   params: Parameters<PrepareTriggerRuntime>[0],
-  loadPluginRegistry: typeof loadPreparedInboundPluginRegistry = loadAgentRuntimePluginRegistryHandle,
+  loadPluginRegistry?: typeof loadPreparedInboundPluginRegistry,
 ): Promise<PreparedTriggerRuntime> {
   params.signal?.throwIfAborted();
   const agentId = resolveTriggerAgentId(params.runtimeConfig, params.agentId);
@@ -147,11 +154,29 @@ async function prepareTriggerRuntime(
   });
   params.signal?.throwIfAborted();
   const workspaceDir = workspace.dir;
-  const pluginRegistry = loadPluginRegistry({
-    config,
-    workspaceDir,
-    allowGatewaySubagentBinding: true,
-  });
+  const scopedRegistry = getPluginRuntimeGatewayRequestScope()?.pluginRegistry;
+  const loadContext = getPluginRuntimeLoadContext(scopedRegistry);
+  // In 8.35 the inbound loader's fast path only checks the process-wide registry.
+  // The scheduler's own handle can be reused for the exact live workspace and plugin config.
+  const compatibleOwner =
+    loadContext?.preferBuiltPluginArtifacts &&
+    loadContext.workspaceDir === workspaceDir &&
+    loadContext.metadataSnapshot &&
+    isDeepStrictEqual(loadContext.rawConfig.plugins, config.plugins) &&
+    getCurrentPluginMetadataSnapshot({
+      config: params.runtimeConfig,
+      workspaceDir,
+      allowWorkspaceScopedSnapshot: true,
+    }) === loadContext.metadataSnapshot
+      ? scopedRegistry
+      : undefined;
+  const pluginRegistry =
+    compatibleOwner ??
+    (loadPluginRegistry ?? loadAgentRuntimePluginRegistryHandle)({
+      config,
+      workspaceDir,
+      allowGatewaySubagentBinding: true,
+    });
 
   const prepare = async (): Promise<PreparedTriggerRuntime> => {
     const rawSessionKey = `cron:${params.jobId}:trigger`;
@@ -350,8 +375,8 @@ function createCronCodeModeRunner(deps: CronTriggerEvaluatorDeps) {
   const runHeadless = deps.runHeadless ?? runCodeModeScriptHeadless;
   const prepareRuntime =
     deps.prepareRuntime ?? ((params) => prepareTriggerRuntime(params, deps.loadPluginRegistry));
-  // Config identity is the reload epoch; caching the preparation promise makes
-  // concurrent cold evaluations for one job single-flight.
+  // A config or registry replacement invalidates the cached tool bindings.
+  // Caching the preparation promise makes concurrent cold evaluations single-flight.
   const runtimeCache = new Map<string, TriggerRuntimeCacheEntry>();
 
   const resolveCachedRuntime = async (request: {
@@ -365,10 +390,12 @@ function createCronCodeModeRunner(deps: CronTriggerEvaluatorDeps) {
     toolsAllowKey: string;
     signal: AbortSignal;
   }): Promise<PreparedTriggerRuntime> => {
+    const ownerRegistry = getPluginRuntimeGatewayRequestScope()?.pluginRegistry;
     const cached = runtimeCache.get(request.jobId);
     if (
       cached &&
       cached.configEpoch === request.runtimeConfig &&
+      cached.ownerRegistry === ownerRegistry &&
       cached.agentId === request.agentId &&
       cached.toolsAllowKey === request.toolsAllowKey
     ) {
@@ -403,6 +430,7 @@ function createCronCodeModeRunner(deps: CronTriggerEvaluatorDeps) {
     const entry: TriggerRuntimeCacheEntry = {
       promise,
       configEpoch: request.runtimeConfig,
+      ownerRegistry,
       agentId: request.agentId,
       toolsAllowKey: request.toolsAllowKey,
     };

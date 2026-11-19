@@ -5,6 +5,8 @@ import { normalizeToolPolicyName } from "./tool-policy-shared.js";
 
 const UNCONDITIONALLY_REPLAY_SAFE_TOOL_NAMES = new Set([
   "read",
+  "skills_search",
+  "skills_read",
   "search",
   "find",
   "grep",

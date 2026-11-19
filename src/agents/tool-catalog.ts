@@ -74,6 +74,18 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     profiles: ["coding"],
   },
   {
+    id: "skills_search",
+    description: "Search eligible installed skill names and descriptions",
+    sectionId: "fs",
+    profiles: ["coding"],
+  },
+  {
+    id: "skills_read",
+    description: "Read installed skill instructions by exact name",
+    sectionId: "fs",
+    profiles: ["coding"],
+  },
+  {
     id: "write",
     description: "Create or overwrite files",
     sectionId: "fs",

@@ -27,6 +27,7 @@ import {
 import { createOpenClawCodingTools } from "../agent-tools.js";
 import { log } from "../embedded-agent-runner/logger.js";
 import type { EmbeddedRunAttemptParams } from "../embedded-agent-runner/run/types.js";
+import { resolveSandboxInstalledSkillSnapshot } from "../embedded-agent-runner/sandbox-skills.js";
 import { runBestEffortCallback } from "../embedded-agent-subscribe.callback.js";
 import { createCronScheduledToolProjection } from "../exec-tool-target-pinning.js";
 import { prepareGitHubToolEnvironment } from "../github-tool-identity.js";
@@ -443,11 +444,25 @@ export function createAgentHarnessHostCapabilities(params: {
     bindToolSurface,
     createToolSurface: (options, bindingOptions) => {
       assertActive();
+      const installedSkillSnapshot =
+        attempt.operation === "settled-tool-finalization"
+          ? undefined
+          : attempt.sandbox?.enabled
+            ? options.sandbox?.fsBridge === attempt.sandbox.fsBridge
+              ? resolveSandboxInstalledSkillSnapshot(skillsSnapshot, attempt.sandbox)
+              : undefined
+            : options.sandbox?.enabled
+              ? undefined
+              : skillsSnapshot;
       // Only host-created core tools can seed TTS provenance. Plugin-bound tools
       // must not replay a retained core result into this attempt's authority set.
       const tools = bindTools(
         withInstallationTarget(installationTarget, () =>
-          createOpenClawCodingTools({ ...options, operationalRunInstance }),
+          createOpenClawCodingTools({
+            ...options,
+            installedSkillSnapshot,
+            operationalRunInstance,
+          }),
         ),
         bindingOptions,
         observeCoreTtsToolResult,

@@ -1697,6 +1697,33 @@ describe("createCodexDynamicToolBridge", () => {
     expect(text).toContain("rerun with narrower args");
   });
 
+  it.each([128_000, 8_000])(
+    "delivers complete installed skill instructions or returns an error at %i context tokens",
+    async (contextWindowTokens) => {
+      const instruction = "# Complete instructions\n" + "a".repeat(12_000);
+      const bridge = createBridgeWithToolResult("skills_read", textToolResult(instruction), {
+        contextWindowTokens,
+      });
+      const result = await bridge.handleToolCall({
+        threadId: "thread-1",
+        turnId: "turn-1",
+        callId: "skill-read",
+        namespace: null,
+        tool: "skills_read",
+        arguments: {},
+      });
+
+      if (contextWindowTokens === 128_000) {
+        expect(result.success).toBe(true);
+        expect(result.contentItems).toEqual([{ type: "inputText", text: instruction }]);
+      } else {
+        expect(result.success).toBe(false);
+        expect(JSON.stringify(result.contentItems)).toContain("cannot deliver the complete skill");
+        expect(JSON.stringify(result.contentItems)).not.toContain("# Complete instructions");
+      }
+    },
+  );
+
   it.each([
     { label: "ASCII", character: "a", truncated: false },
     { label: "dense CJK", character: "你", truncated: true },

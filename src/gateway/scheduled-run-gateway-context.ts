@@ -6,9 +6,11 @@
  * no context and fail mid-run. RPC-triggered runs already inherit a scope from
  * their caller and must keep it.
  */
+import type { PluginRegistry } from "../plugins/registry-types.js";
 import {
   bindGatewayContextResolver,
   withPluginRuntimeGatewayContextResolver,
+  withPluginRuntimeRegistryScope,
 } from "../plugins/runtime/gateway-request-scope.js";
 import type { GatewayRequestContext } from "./server-methods/types.js";
 
@@ -52,13 +54,21 @@ export function fenceScheduledGatewayContextResolver(
  */
 export async function runWithScheduledGatewayContext<T>(params: {
   resolveGatewayContext?: ScheduledGatewayContextResolver;
+  resolvePluginRegistry?: () => PluginRegistry | undefined;
   run: () => Promise<T>;
 }): Promise<T> {
-  const resolveGatewayContext = params.resolveGatewayContext;
+  const { resolveGatewayContext, resolvePluginRegistry } = params;
+  const run = () => {
+    const registry =
+      resolvePluginRegistry && (!resolveGatewayContext || resolveGatewayContext())
+        ? resolvePluginRegistry()
+        : undefined;
+    return withPluginRuntimeRegistryScope(registry, params.run);
+  };
   if (!resolveGatewayContext) {
-    return await params.run();
+    return await run();
   }
-  return await withPluginRuntimeGatewayContextResolver(resolveGatewayContext, params.run, {
+  return await withPluginRuntimeGatewayContextResolver(resolveGatewayContext, run, {
     inheritRequestScope: false,
   });
 }

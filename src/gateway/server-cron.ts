@@ -92,6 +92,7 @@ import type {
   PluginHookGatewayCronService,
   PluginHookGatewayContext,
 } from "../plugins/hook-types.js";
+import type { PluginRegistry } from "../plugins/registry-types.js";
 import {
   getGatewaySuspendAdmissionPhase,
   runWithGatewayIndependentRootWorkAdmission,
@@ -427,6 +428,7 @@ export function buildGatewayCronService(params: {
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
   env?: NodeJS.ProcessEnv;
   resolveGatewayContext?: () => GatewayRequestContext | undefined;
+  resolvePluginRegistry?: () => PluginRegistry | undefined;
 }): GatewayCronState {
   const cronLogger = getChildLogger({ module: "cron" });
   // Fence the raw context reference behind its Gateway instance lifecycle so a
@@ -435,7 +437,11 @@ export function buildGatewayCronService(params: {
     params.resolveGatewayContext,
   );
   const runSchedulerOwned = <T>(run: () => Promise<T>) =>
-    runWithScheduledGatewayContext({ resolveGatewayContext: scheduledGatewayContextResolver, run });
+    runWithScheduledGatewayContext({
+      resolveGatewayContext: scheduledGatewayContextResolver,
+      resolvePluginRegistry: params.resolvePluginRegistry,
+      run,
+    });
   const env = params.env ?? process.env;
   const storePath = resolveCronJobsStorePathFromConfig(params.cfg, env);
   const cronEnabled = env.OPENCLAW_SKIP_CRON !== "1" && params.cfg.cron?.enabled !== false;

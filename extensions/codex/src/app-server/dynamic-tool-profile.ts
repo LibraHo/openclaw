@@ -202,6 +202,9 @@ function filterCodexDynamicToolsWithOptions<T extends { name: string }>(
     const trimmed = normalizeCodexDynamicToolName(name);
     if (trimmed) {
       excludes.add(trimmed);
+      if (trimmed === "read") {
+        excludes.add("skills_read");
+      }
     }
   }
   return excludes.size === 0

@@ -74,6 +74,7 @@ import { applyDelegationCapability, type DelegationCapability } from "./delegati
 import { pinExecToolTarget } from "./exec-tool-target-pinning.js";
 import { prepareGitHubToolEnvironment } from "./github-tool-identity.js";
 import { resolveImageSanitizationLimits } from "./image-sanitization.js";
+import { createInstalledSkillTools } from "./installed-skill-tools.js";
 import { resolveExecToolConfig } from "./lazy-exec-tool.js";
 import {
   filterLocalModelLeanTools,
@@ -382,6 +383,8 @@ type OpenClawCodingToolsOptions = {
   allocateToolOutcomeOrdinal?: (toolCallId?: string) => number;
   /** Runtime-only resolved skill paths that the read tool may load under workspaceOnly. */
   skillsSnapshot?: SkillSnapshot;
+  /** Runtime-only, already eligible for discovery in the effective workspace. */
+  installedSkillSnapshot?: SkillSnapshot;
   /** Original identities for sandbox-materialized skill instruction paths. */
   skillUsagePaths?: SkillUsagePath[];
   /** Prepared conversation-scoped facts for callers that already resolved this run context. */
@@ -805,6 +808,19 @@ function createOpenClawCodingToolsInternal(options?: OpenClawCodingToolsOptions)
     : coreTools;
   const tools: AnyAgentTool[] = [
     ...scheduledCoreTools,
+    ...(includeOpenClawTools
+      ? createInstalledSkillTools({
+          snapshot: options?.installedSkillSnapshot,
+          contextWindowTokens: options?.modelContextWindowTokens,
+          ...(sandbox
+            ? {
+                sandbox: sandboxFsBridge
+                  ? { bridge: sandboxFsBridge, cwd: sandbox.containerWorkdir }
+                  : true,
+              }
+            : {}),
+        })
+      : []),
     // Include channel-defined agent tools (login, etc.).
     ...(includeChannelTools ? listChannelAgentTools({ cfg: options?.config }) : []),
     ...(includeOpenClawTools
@@ -1005,13 +1021,18 @@ function createOpenClawCodingToolsInternal(options?: OpenClawCodingToolsOptions)
   });
   // Host-bound ring-zero tools carry their own authority checks. Agent policy
   // must not deadlock setup, but the tools still receive schema/hook wrappers.
-  const authorizedTools = applyDelegationCapability(
+  const delegatedTools = applyDelegationCapability(
     mergeAgentRingZeroTools(ringZeroTools, subagentFiltered),
     options?.delegationCapability,
-  ).filter(
+  );
+  const skillReadAllowed = delegatedTools.some((tool) => tool.name === "read");
+  const authorizedTools = delegatedTools.filter(
     (tool) =>
-      !options?.swarmCollector ||
-      (tool.name !== "ask_user" && tool.name !== "sessions_send" && tool.name !== "sessions_yield"),
+      (tool.name !== "skills_read" || skillReadAllowed) &&
+      (!options?.swarmCollector ||
+        (tool.name !== "ask_user" &&
+          tool.name !== "sessions_send" &&
+          tool.name !== "sessions_yield")),
   );
   if (
     swarmStructuredOutputTool &&

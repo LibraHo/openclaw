@@ -25,6 +25,7 @@ import {
   getPluginRuntimeGatewayRequestScope,
   withPluginRuntimeGatewayRequestScope,
 } from "../../plugins/runtime/gateway-request-scope.js";
+import { createSyntheticSourceInfo } from "../../skills/loading/skill-contract.js";
 import {
   closeAdmittedRunDelegatedAuthority,
   createOperationalRunInstanceRef,
@@ -164,6 +165,54 @@ afterEach(() => {
 });
 
 describe("agent harness host capability", () => {
+  it.each([false, true])(
+    "keeps installed skill reads bound to the read policy (%s)",
+    async (denyRead) => {
+      const workspaceDir = path.resolve("skill-policy-workspace");
+      const filePath = path.join(workspaceDir, "skills", "release-guide", "SKILL.md");
+      const config = {
+        tools: { profile: "coding" as const, ...(denyRead ? { deny: ["read"] } : {}) },
+      };
+      const { attempt } = await admittedAttempt("installed-skill-policy", {
+        workspaceDir,
+        config,
+        skillsSnapshot: {
+          prompt: "",
+          skills: [{ name: "release-guide", skillKey: "release-guide" }],
+          resolvedSkills: [
+            {
+              name: "release-guide",
+              description: "Compile and publish a project",
+              filePath,
+              baseDir: path.dirname(filePath),
+              source: "test",
+              sourceInfo: createSyntheticSourceInfo(filePath, { source: "test" }),
+              disableModelInvocation: false,
+            },
+          ],
+        },
+      });
+      const host = createAgentHarnessHostCapabilities({ attempt, pluginId: "codex" });
+      try {
+        const tools = host.capabilities.createToolSurface?.({
+          config,
+          workspaceDir,
+          toolConstructionPlan: {
+            includeBaseCodingTools: true,
+            includeShellTools: false,
+            includeChannelTools: false,
+            includeOpenClawTools: true,
+            includePluginTools: false,
+          },
+        });
+        expect(tools?.some((tool) => tool.name === "skills_search")).toBe(true);
+        expect(tools?.some((tool) => tool.name === "skills_read")).toBe(!denyRead);
+      } finally {
+        host.close();
+      }
+    },
+  );
+
   beforeEach(() => {
     mockRewrap.mockClear();
     mockRunBefore.mockClear();

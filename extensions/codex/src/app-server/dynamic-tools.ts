@@ -733,6 +733,9 @@ export function createCodexDynamicToolBridge(params: {
         }
         const rawResult = await Reflect.apply(tool.execute, tool, executionArgs);
         captureExecutionBoundary();
+        if (toolName === "skills_read") {
+          assertWholeSkillResultFits(rawResult, toolResultMaxChars);
+        }
         const telemetryRawResult = sanitizeToolResult(rawResult);
         const rawIsError = isToolResultError(rawResult);
         const rawResultFailureKind = resolveToolResultFailureKind(rawResult);
@@ -753,6 +756,9 @@ export function createCodexDynamicToolBridge(params: {
           args: structuredClone(executedArgs),
           result: middlewareResult,
         });
+        if (toolName === "skills_read" && result !== rawResult) {
+          assertWholeSkillResultFits(result, toolResultMaxChars);
+        }
         const resultIsError = rawIsError || isToolResultError(result);
         // A successful spawn is durable before presentation middleware can rewrite details.
         const acceptedSessionSpawn =
@@ -1609,6 +1615,24 @@ function normalizeToolResultMaxChars(maxChars: number): number {
     ? Math.floor(maxChars)
     : DEFAULT_MAX_LIVE_TOOL_RESULT_CHARS;
 }
+
+function assertWholeSkillResultFits(
+  result: AgentToolResult<unknown>,
+  toolResultMaxChars: number,
+): void {
+  if (
+    !isToolResultError(result) &&
+    result.content.reduce(
+      (total, item) => total + (item.type === "text" ? estimateToolResultTextChars(item.text) : 0),
+      0,
+    ) > normalizeToolResultMaxChars(toolResultMaxChars)
+  ) {
+    throw new Error(
+      "This Codex turn cannot deliver the complete skill instructions within its tool output budget.",
+    );
+  }
+}
+
 function convertToolContents(
   content: Array<TextContent | ImageContent>,
   toolResultMaxChars = DEFAULT_MAX_LIVE_TOOL_RESULT_CHARS,

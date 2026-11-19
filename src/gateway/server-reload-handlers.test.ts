@@ -2196,16 +2196,20 @@ describe("gateway hot reload model state", () => {
     );
   });
 
-  it("keeps the gateway context resolver when hot reload rebuilds cron", async () => {
+  it("keeps the Gateway context and plugin registry resolvers when hot reload rebuilds cron", async () => {
     const resolveGatewayContext = vi.fn(() => undefined);
-    const { applyHotReload } = createGatewayReloadHandlers({ resolveGatewayContext });
+    const resolvePluginRegistry = vi.fn(() => undefined);
+    const { applyHotReload } = createGatewayReloadHandlers({
+      resolveGatewayContext,
+      resolvePluginRegistry,
+    });
 
     await withGatewayRestartSignal(async () => {
       await applyHotReload(createCronRestartPlan(), { cron: { enabled: true } });
     });
 
     expect(hoisted.buildGatewayCronService).toHaveBeenCalledWith(
-      expect.objectContaining({ resolveGatewayContext }),
+      expect.objectContaining({ resolveGatewayContext, resolvePluginRegistry }),
     );
   });
 

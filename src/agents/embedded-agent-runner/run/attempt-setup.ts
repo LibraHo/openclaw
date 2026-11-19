@@ -28,7 +28,10 @@ import {
   resolveProviderRuntimePluginHandle,
   type ProviderRuntimePluginHandle,
 } from "../../../plugins/provider-hook-runtime.js";
-import { resolveSkillsPrompt } from "../../../skills/loading/workspace-skill-prompt.js";
+import {
+  buildSkillSnapshot,
+  resolveSkillsPrompt,
+} from "../../../skills/loading/workspace-skill-prompt.js";
 import { resolveEmbeddedRunSkillEntries } from "../../../skills/runtime/embedded-run-entries.js";
 import {
   applySkillEnvOverrides,
@@ -53,6 +56,7 @@ import {
   createSandboxPromptEntryLoader,
   mapSandboxSkillEntriesForPrompt,
   mapSandboxSkillUsagePaths,
+  resolveSandboxInstalledSkillSnapshot,
   resolveSandboxSkillRuntimeInputs,
 } from "../sandbox-skills.js";
 import {
@@ -499,6 +503,7 @@ export function prepareEmbeddedAttemptSkills(params: {
       skillUsagePaths: undefined,
       skillsPrompt: "",
       skillsSnapshotForRun: undefined,
+      installedSkillSnapshot: undefined,
       codeModeSkills: [],
     };
   }
@@ -547,21 +552,38 @@ export function prepareEmbeddedAttemptSkills(params: {
       skillsWorkspaceDir,
       skillsPromptWorkspaceDir,
     });
-    const skillsPrompt = resolveSkillsPrompt({
-      skillsSnapshot,
-      entries: promptSkillEntries,
-      loadEntries: createSandboxPromptEntryLoader({
-        loadEntries: loadSkillEntries,
-        skillsWorkspaceDir,
-        skillsPromptWorkspaceDir,
-      }),
-      config: params.attempt.config,
-      workspaceDir: skillsPromptWorkspaceDir,
-      agentId: params.sessionAgentId,
-      eligibility: skillsEligibility,
-      preserveEntryOrder,
-    });
     const sandbox = params.sandbox;
+    const discoverySnapshot = skillsSnapshot?.resolvedSkills
+      ? skillsSnapshot
+      : promptSkillEntries?.length
+        ? buildSkillSnapshot(skillsPromptWorkspaceDir, {
+            entries: promptSkillEntries,
+            config: params.attempt.config,
+            agentId: params.sessionAgentId,
+            eligibility: skillsEligibility,
+            preserveEntryOrder,
+          })
+        : undefined;
+    const installedSkillSnapshot = sandbox?.enabled
+      ? resolveSandboxInstalledSkillSnapshot(discoverySnapshot, sandbox)
+      : discoverySnapshot;
+    const skillsPrompt =
+      !skillsSnapshot && discoverySnapshot
+        ? discoverySnapshot.prompt.trim()
+        : resolveSkillsPrompt({
+            skillsSnapshot,
+            entries: promptSkillEntries,
+            loadEntries: createSandboxPromptEntryLoader({
+              loadEntries: loadSkillEntries,
+              skillsWorkspaceDir,
+              skillsPromptWorkspaceDir,
+            }),
+            config: params.attempt.config,
+            workspaceDir: skillsPromptWorkspaceDir,
+            agentId: params.sessionAgentId,
+            eligibility: skillsEligibility,
+            preserveEntryOrder,
+          });
     const sandboxSkillReader: CodeModeSkillReader | undefined = sandbox?.enabled
       ? async ({ location, signal }) => {
           const bridge = sandbox.fsBridge;
@@ -587,6 +609,7 @@ export function prepareEmbeddedAttemptSkills(params: {
       skillUsagePaths,
       skillsPrompt,
       skillsSnapshotForRun: skillsSnapshot,
+      installedSkillSnapshot,
       codeModeSkills,
     };
   } catch (error) {

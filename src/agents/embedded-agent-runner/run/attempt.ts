@@ -166,7 +166,13 @@ export async function runEmbeddedAttempt(
       }),
     );
     restoreSkillEnv = preparedSkills.restoreSkillEnv;
-    const { codeModeSkills, skillUsagePaths, skillsPrompt, skillsSnapshotForRun } = preparedSkills;
+    const {
+      codeModeSkills,
+      installedSkillSnapshot,
+      skillUsagePaths,
+      skillsPrompt,
+      skillsSnapshotForRun,
+    } = preparedSkills;
     prepStages.mark("skills");
 
     const isRawModelRun = params.modelRun === true || params.promptMode === "none";
@@ -215,6 +221,7 @@ export async function runEmbeddedAttempt(
         sessionAgentId,
         skillUsagePaths,
         skillsSnapshot: skillsSnapshotForRun,
+        installedSkillSnapshot,
         codeModeSkills,
         toolSearchCatalogExecutor: (toolParams) => {
           if (!toolSearchCatalogExecutor) {

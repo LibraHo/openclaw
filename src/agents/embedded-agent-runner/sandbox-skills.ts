@@ -181,3 +181,42 @@ export function resolveSandboxSkillRuntimeInputs(params: {
     workspaceOnly: false,
   };
 }
+
+/** Restrict discovery to the instructions that the sandbox actually received. */
+export function resolveSandboxInstalledSkillSnapshot(
+  snapshot: SkillSnapshot | undefined,
+  sandbox: SandboxContext,
+): SkillSnapshot | undefined {
+  if (!snapshot?.resolvedSkills?.length || !sandbox.skillsWorkspaceDir || !sandbox.fsBridge) {
+    return undefined;
+  }
+  const { skillsWorkspaceDir, skillsPromptWorkspaceDir } = resolveSandboxSkillRuntimeInputs({
+    sandbox,
+    skillsAnchorWorkspace: sandbox.agentWorkspaceDir,
+  });
+  const deliveredPaths = mapSandboxSkillUsagePaths({
+    paths: sandbox.skillUsagePaths,
+    skillsWorkspaceDir,
+    skillsPromptWorkspaceDir,
+  });
+  const deliveredByName = new Map(
+    deliveredPaths?.map((entry) => [entry.skillName, entry.readPath]),
+  );
+  const resolvedSkills = snapshot.resolvedSkills.flatMap((skill) => {
+    const filePath = deliveredByName.get(skill.name);
+    if (!filePath) {
+      return [];
+    }
+    const relative = path.posix.relative(skillsPromptWorkspaceDir, filePath);
+    if (
+      !relative ||
+      relative === ".." ||
+      relative.startsWith("../") ||
+      path.posix.isAbsolute(relative)
+    ) {
+      return [];
+    }
+    return [{ ...skill, filePath, baseDir: path.posix.dirname(filePath), readContent: undefined }];
+  });
+  return { ...snapshot, resolvedSkills };
+}

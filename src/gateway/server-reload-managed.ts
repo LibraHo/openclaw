@@ -155,6 +155,7 @@ export function startManagedGatewayConfigReloader(
     ...(params.resolveGatewayContext
       ? { resolveGatewayContext: params.resolveGatewayContext }
       : {}),
+    resolvePluginRegistry: params.resolvePluginRegistry,
     getState: params.getState,
     setState: params.setState,
     getPluginMetadataSnapshot: params.getPluginMetadataSnapshot,

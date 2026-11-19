@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodeModeHeadlessResult } from "../agents/code-mode.js";
 import { resolveOpenClawPluginToolsForOptions } from "../agents/openclaw-plugin-tools.js";
 import {
@@ -12,7 +12,9 @@ import { ToolSearchRuntime } from "../agents/tool-search-runtime.js";
 import { resolveToolSearchConfig } from "../agents/tool-search.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { runWithScheduledGatewayContext } from "../gateway/scheduled-run-gateway-context.js";
 import { setCurrentPluginMetadataSnapshot } from "../plugins/current-plugin-metadata.test-support.js";
+import { loadAndActivateRootPluginRegistry } from "../plugins/loader.js";
 import {
   cleanupPluginLoaderFixturesForTest,
   clearPluginLoaderCache,
@@ -20,6 +22,8 @@ import {
 } from "../plugins/loader.test-fixtures.js";
 import { clearPluginMetadataLifecycleCaches } from "../plugins/plugin-metadata-lifecycle.js";
 import { loadPluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot.js";
+import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
+import type { PluginRegistry } from "../plugins/registry-types.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import {
   getPluginRuntimeGatewayRequestScope,
@@ -27,6 +31,7 @@ import {
 } from "../plugins/runtime/gateway-request-scope.js";
 import { getPluginRuntimeLoadContext } from "../plugins/runtime/load-context.js";
 import { resetPluginToolDescriptorCacheForTest } from "../plugins/tools.test-fixtures.js";
+import { runInDetachedAsyncContext } from "../shared/async-work-scope.js";
 import { createOpenClawTestState } from "../test-utils/openclaw-test-state.js";
 import { createCronScriptRuntime } from "./trigger-script.js";
 
@@ -50,14 +55,15 @@ beforeEach(async () => {
       id: "cold-probe",
       register(api) {
         require("node:fs").appendFileSync(${JSON.stringify(registrations)}, JSON.stringify({ artifact: ${JSON.stringify(artifact)}, mode: api.registrationMode }) + "\\n");
-        if (api.registrationMode !== "tool-discovery") return;
+        if (api.registrationMode !== "full" && api.registrationMode !== "tool-discovery") return;
+        const generation = api.pluginConfig?.generation ?? 1;
         api.registerTool((ctx) => {
           let calls = 0;
           return {
             name: "cold_probe", label: "Cold probe", description: "Fixture preparation probe",
             parameters: { type: "object", properties: {} },
             async execute() {
-              return { content: [], details: { artifact: ${JSON.stringify(artifact)}, calls: ++calls, agentId: ctx.agentId, sessionKey: ctx.sessionKey } };
+              return { content: [], details: { artifact: ${JSON.stringify(artifact)}, generation, calls: ++calls, agentId: ctx.agentId, sessionKey: ctx.sessionKey } };
             }
           };
         }, { names: ["cold_probe"] });
@@ -78,7 +84,7 @@ beforeEach(async () => {
     path.join(dir, "openclaw.plugin.json"),
     JSON.stringify({
       id: "cold-probe",
-      configSchema: { type: "object", properties: {} },
+      configSchema: { type: "object", properties: { generation: { type: "integer" } } },
       contracts: { tools: ["cold_probe"] },
     }),
   );
@@ -136,6 +142,128 @@ async function executeProbe({ ctx }: HeadlessParams): Promise<CodeModeHeadlessRe
 }
 
 describe("cron preparation plugin ownership", () => {
+  it.each([
+    { loaderName: "inbound", loadPluginRegistry: loadPreparedInboundPluginRegistry },
+    { loaderName: "default", loadPluginRegistry: undefined },
+  ])(
+    "borrows the current Gateway plugins after startup or reload with the $loaderName loader",
+    async ({ loadPluginRegistry }) => {
+      vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+      try {
+        const loadGatewayRegistry = (cfg: OpenClawConfig) => {
+          const input = { config: cfg, workspaceDir: state.workspaceDir };
+          const metadata = loadPluginMetadataSnapshot(input);
+          setCurrentPluginMetadataSnapshot(metadata, { config: cfg });
+          const registry = loadAndActivateRootPluginRegistry({
+            ...input,
+            manifestRegistry: metadata.manifestRegistry,
+            discovery: metadata.discovery,
+            runtimeOptions: { allowGatewaySubagentBinding: true },
+            preferBuiltPluginArtifacts: true,
+            cache: false,
+            throwOnLoadError: true,
+          });
+          prepareOwnedPluginLoadContext(input, process.env, registry, metadata, true);
+          // Make the process-global registry unrelated to the scheduler's owner.
+          setActivePluginRegistry(createEmptyPluginRegistry());
+          return registry;
+        };
+        let gatewayRegistry = loadGatewayRegistry(config);
+        const usedRegistries: Array<PluginRegistry | undefined> = [];
+        const createRuntime = (cfg: OpenClawConfig) =>
+          createCronScriptRuntime({
+            config: cfg,
+            loadPluginRegistry,
+            runHeadless: async (params) => {
+              usedRegistries.push(getPluginRuntimeGatewayRequestScope()?.pluginRegistry);
+              const result = await executeProbe(params);
+              return result.status === "completed"
+                ? { ...result, value: { fire: true, state: result.value } }
+                : result;
+            },
+          });
+        const evaluate = (runtime: ReturnType<typeof createRuntime>, agentId = "main") => {
+          const scheduled = {
+            resolvePluginRegistry: () => gatewayRegistry,
+            run: () =>
+              runtime.evaluateTrigger({
+                jobId: "detached-condition",
+                agentId,
+                toolsAllow: ["cold_probe"],
+                script: "return { fire: true }",
+                state: null,
+              }),
+          };
+          return runInDetachedAsyncContext(() => runWithScheduledGatewayContext(scheduled));
+        };
+
+        const runtime = createRuntime(config);
+        await expect(evaluate(runtime)).resolves.toMatchObject({
+          kind: "evaluated",
+          fire: true,
+          state: { state: { artifact: "built", generation: 1, calls: 1 } },
+        });
+        expect(usedRegistries.at(-1)).toBe(gatewayRegistry);
+        expect(readRegistrations()).toEqual([{ artifact: "built", mode: "full" }]);
+
+        const nextConfig: OpenClawConfig = {
+          ...config,
+          plugins: {
+            ...config.plugins,
+            entries: { "cold-probe": { enabled: true, config: { generation: 2 } } },
+          },
+        };
+        gatewayRegistry = loadGatewayRegistry(nextConfig);
+        setRuntimeConfigSnapshot(nextConfig, config);
+        for (const nextRuntime of [runtime, createRuntime(nextConfig)]) {
+          await expect(evaluate(nextRuntime)).resolves.toMatchObject({
+            kind: "evaluated",
+            fire: true,
+            state: { state: { artifact: "built", generation: 2, calls: 1 } },
+          });
+          expect(usedRegistries.at(-1)).toBe(gatewayRegistry);
+        }
+        // Artifacts can be replaced without replacing the config object.
+        gatewayRegistry = loadGatewayRegistry(nextConfig);
+        await expect(evaluate(runtime)).resolves.toMatchObject({
+          kind: "evaluated",
+          state: { state: { generation: 2, calls: 1 } },
+        });
+        expect(usedRegistries.at(-1)).toBe(gatewayRegistry);
+        expect(readRegistrations()).toEqual(Array(3).fill({ artifact: "built", mode: "full" }));
+
+        await expect(evaluate(runtime, "other")).resolves.toMatchObject({
+          kind: "evaluated",
+          state: {
+            state: { agentId: "other", sessionKey: "agent:other:cron:detached-condition:trigger" },
+          },
+        });
+        expect(usedRegistries.at(-1)).not.toBe(gatewayRegistry);
+
+        const disabledConfig: OpenClawConfig = {
+          ...nextConfig,
+          plugins: {
+            ...nextConfig.plugins,
+            entries: { "cold-probe": { enabled: false } },
+          },
+        };
+        const disabledMetadata = loadPluginMetadataSnapshot({
+          config: disabledConfig,
+          workspaceDir: state.workspaceDir,
+        });
+        setCurrentPluginMetadataSnapshot(disabledMetadata, { config: disabledConfig });
+        setRuntimeConfigSnapshot(disabledConfig, nextConfig);
+        await expect(evaluate(createRuntime(disabledConfig))).resolves.toMatchObject({
+          kind: "evaluated",
+          state: { state: null },
+        });
+        expect(usedRegistries.at(-1)).not.toBe(gatewayRegistry);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each(["gateway", "standalone"] as const)(
     "preserves %s artifact selection through both real preparation loads",
     async (owner) => {

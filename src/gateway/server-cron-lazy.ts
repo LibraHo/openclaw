@@ -1,25 +1,15 @@
 // Gateway cron lazy loader.
 // Defers scheduler startup until cron is touched by runtime or API handlers.
-import type { CliDeps } from "../cli/deps.types.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { resolveCronJobsStorePathFromConfig } from "../cron/store.js";
 import { createLazyPromiseLoader } from "../shared/lazy-runtime.js";
 import type { GatewayCronServiceContract } from "./server-cron-contract.js";
-import type { GatewayCronExitWatcherHandoff, GatewayCronState } from "./server-cron.js";
-import type { GatewayRequestContext } from "./server-methods/types.js";
+import type {
+  buildGatewayCronService,
+  GatewayCronExitWatcherHandoff,
+  GatewayCronState,
+} from "./server-cron.js";
 
-type LazyGatewayCronParams = {
-  cfg: OpenClawConfig;
-  deps: CliDeps;
-  broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
-  env?: NodeJS.ProcessEnv;
-  /**
-   * Resolves the live Gateway request context for scheduler-triggered runs.
-   * RPC-triggered runs inherit one from the caller; timer-triggered runs have
-   * no request of their own, so trusted built-in tools would otherwise see none.
-   */
-  resolveGatewayContext?: () => GatewayRequestContext | undefined;
-};
+type LazyGatewayCronParams = Parameters<typeof buildGatewayCronService>[0];
 
 type LoadedGatewayCronState = {
   state: GatewayCronState;

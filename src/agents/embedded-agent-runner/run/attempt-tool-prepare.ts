@@ -74,6 +74,7 @@ export function prepareEmbeddedAttemptToolBase(params: {
   sessionAgentId: string;
   skillUsagePaths: SkillUsagePaths;
   skillsSnapshot: EmbeddedRunAttemptParams["skillsSnapshot"];
+  installedSkillSnapshot?: OpenClawCodingToolsOptions["installedSkillSnapshot"];
   codeModeSkills: readonly CodeModeSkill[];
   toolSearchCatalogExecutor: ToolSearchCatalogToolExecutor;
 }) {
@@ -382,6 +383,7 @@ export function prepareEmbeddedAttemptToolBase(params: {
             isTurnTainted: attempt.isTurnTainted,
             allocateToolOutcomeOrdinal: attempt.allocateToolOutcomeOrdinal,
             skillsSnapshot: params.skillsSnapshot,
+            installedSkillSnapshot: params.installedSkillSnapshot,
             skillUsagePaths: params.skillUsagePaths,
             conversationCapabilityProfile: runtimeCapabilityProfile,
             scheduledToolPolicy: attempt.scheduledToolPolicy,
