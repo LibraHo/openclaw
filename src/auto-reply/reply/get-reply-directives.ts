@@ -486,6 +486,9 @@ export async function resolveReplyDirectives(params: {
           provider,
           model,
           hasModelDirective: directives.hasModelDirective,
+          modelSummaryOnly:
+            directives.hasModelDirective &&
+            normalizeLowercaseStringOrEmpty(commandText) === "/model",
           hasOneTurnModelOverride,
           skipStoredModelOverride,
           hasResolvedHeartbeatModelOverride,

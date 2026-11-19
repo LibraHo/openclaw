@@ -15,6 +15,7 @@ import {
   OPENAI_GPT_55_PRO_MODEL_ID,
   OPENAI_GPT_56_MODEL_ID,
   OPENAI_GPT_6_ASTRA_MODEL_ID,
+  OPENAI_GPT_6_LUNA_MODEL_ID,
   OPENAI_GPT_61_SOL_MODEL_ID,
   OPENAI_GPT_61_TERRA_MODEL_ID,
   resolveOpenAICodexReasoningEfforts,
@@ -99,8 +100,10 @@ function buildOpenAIThinkingProfile(params: {
   const agentRuntime = normalizeModelId(params.agentRuntime ?? "");
   const codexEfforts = params.compat?.supportedReasoningEfforts?.map(normalizeModelId);
   const isGpt62 = isOpenAIGpt62ModelId(modelId);
+  const isGpt6Luna = modelId === OPENAI_GPT_6_LUNA_MODEL_ID;
   if (
     modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
+    isGpt6Luna ||
     modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
     modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
     isGpt62
@@ -113,7 +116,8 @@ function buildOpenAIThinkingProfile(params: {
     const levels = buildCodexLevels(efforts);
     return {
       levels,
-      ...((modelId === OPENAI_GPT_61_TERRA_MODEL_ID || isGpt62) && efforts.includes("medium")
+      ...((isGpt6Luna || modelId === OPENAI_GPT_61_TERRA_MODEL_ID || isGpt62) &&
+      efforts.includes("medium")
         ? { defaultLevel: "medium" }
         : {}),
     };

@@ -46,6 +46,7 @@ const catalogRuntimeMocks = vi.hoisted(() => {
   );
   return {
     loadModelCatalog,
+    getAvailableModelCatalog: vi.fn<() => ModelCatalogSnapshot | undefined>(),
     // Delegate to the entries mock so per-test `loadModelCatalog.mockResolvedValueOnce`
     // still drives selection; tests that need a degraded snapshot override this directly.
     loadModelCatalogSnapshot: vi.fn(async (params?: unknown) => {
@@ -60,6 +61,7 @@ vi.mock("../../agents/cli-backends.js", () => ({
 }));
 
 vi.mock("../../agents/model-catalog.runtime.js", () => ({
+  getAvailablePreparedModelCatalogSnapshot: catalogRuntimeMocks.getAvailableModelCatalog,
   loadManifestModelCatalog: vi.fn(() => []),
   loadProviderScopedThinkingCatalog: vi.fn(async () => []),
   loadPreparedModelCatalog: catalogRuntimeMocks.loadModelCatalog,
@@ -163,6 +165,36 @@ const makeConfiguredModel = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("createModelSelectionState catalog loading", () => {
+  it.each([false, true])(
+    "serves a bare /model summary without live discovery (cached=%s)",
+    async (cached) => {
+      catalogRuntimeMocks.loadModelCatalogSnapshot.mockClear();
+      catalogRuntimeMocks.getAvailableModelCatalog.mockReturnValueOnce(
+        cached
+          ? {
+              entries: [{ provider: "openai", id: "gpt-5.4", name: "GPT-5.4", reasoning: true }],
+              routeVariants: [],
+            }
+          : undefined,
+      );
+      const state = await createModelSelectionState({
+        cfg: {},
+        agentCfg: undefined,
+        defaultProvider: "openai",
+        defaultModel: "gpt-5.4",
+        provider: "openai",
+        model: "gpt-5.4",
+        hasModelDirective: true,
+        modelSummaryOnly: true,
+      });
+
+      expect(state.model).toBe("gpt-5.4");
+      await state.resolveThinkingCatalog();
+      expect(catalogRuntimeMocks.loadModelCatalogSnapshot).not.toHaveBeenCalled();
+      expect(loadProviderScopedThinkingCatalog).not.toHaveBeenCalled();
+    },
+  );
+
   it("skips full catalog loading for ordinary allowlist-backed turns", async () => {
     vi.mocked(loadModelCatalogLocal).mockClear();
     const cfg = {

@@ -1,6 +1,7 @@
 /** Runtime barrel for lifecycle-owned model catalog helpers. */
 export { loadManifestModelCatalog } from "./model-catalog.js";
 export {
+  getAvailablePreparedModelCatalogSnapshot,
   loadPreparedModelCatalog,
   loadPreparedModelCatalogSnapshot,
   loadProviderScopedThinkingCatalog,

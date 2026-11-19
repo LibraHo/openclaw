@@ -55,6 +55,7 @@ import {
   OPENAI_GPT_56_SOL_MODEL_ID,
   OPENAI_GPT_56_TERRA_MODEL_ID,
   OPENAI_GPT_6_ASTRA_MODEL_ID,
+  OPENAI_GPT_6_LUNA_MODEL_ID,
   OPENAI_GPT_61_SOL_MODEL_ID,
   OPENAI_GPT_61_TERRA_MODEL_ID,
   OPENAI_GPT_62_ASTRA_MODEL_ID,
@@ -499,7 +500,9 @@ function buildOpenAICodexModelFromLiveRow(row: unknown): ModelDefinitionConfig |
         }
       : fallback?.compat;
   const thinkingLevelMap = {
-    ...(reasoningLevels === undefined || isOpenAIGpt62ModelId(normalizedModelId)
+    ...(reasoningLevels === undefined ||
+    normalizedModelId === OPENAI_GPT_6_LUNA_MODEL_ID ||
+    isOpenAIGpt62ModelId(normalizedModelId)
       ? fallback?.thinkingLevelMap
       : {}),
     ...(normalizedModelId.startsWith("gpt-5.6") ? { off: null } : {}),
@@ -540,6 +543,7 @@ function buildOpenAICodexStaticProviderConfig(): ModelProviderConfig {
       // rollout and other GPT-5.6 tiers require successful account discovery.
       if (
         modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
+        modelId === OPENAI_GPT_6_LUNA_MODEL_ID ||
         modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
         modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
         isOpenAIGpt62ModelId(modelId) ||
@@ -831,6 +835,10 @@ const OPENAI_GPT_FORWARD_COMPAT_CASES = [
     templateIds: [OPENAI_GPT_56_SOL_MODEL_ID, OPENAI_GPT_55_MODEL_ID],
   },
   {
+    match: [OPENAI_GPT_6_LUNA_MODEL_ID],
+    templateIds: [OPENAI_GPT_6_LUNA_MODEL_ID],
+  },
+  {
     match: [OPENAI_CHAT_LATEST_MODEL_ID],
     templateIds: OPENAI_CHAT_LATEST_TEMPLATE_MODEL_IDS,
     patch: { reasoning: false, cost: OPENAI_CHAT_LATEST_COST, contextWindow: 400_000 },
@@ -876,6 +884,7 @@ function resolveOpenAIGptForwardCompatModel(ctx: ProviderResolveDynamicModelCont
   const exactModel = ctx.modelRegistry.find(PROVIDER_ID, trimmedModelId);
   if (
     modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
+    modelId === OPENAI_GPT_6_LUNA_MODEL_ID ||
     modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
     modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
     isOpenAIGpt62ModelId(modelId) ||

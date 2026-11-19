@@ -368,6 +368,28 @@ describe("resolveReplyDirectives", () => {
     expect(getReplyPayloadMetadata(result.reply)?.deliverDespiteSourceReplySuppression).toBe(true);
   });
 
+  it.each([
+    ["/model", true],
+    ["/model openai/gpt-5.5", false],
+  ] as const)(
+    "uses only the prepared catalog for the bare model command: %s",
+    async (body, modelSummaryOnly) => {
+      mocks.shouldHandleTextCommands.mockReturnValue(true);
+
+      await resolveHelloWithModelDefaults({
+        body,
+        commandAuthorized: true,
+        defaultThinking: "off",
+        defaultReasoning: "on",
+      });
+
+      expect(mockCallInput(mocks.createModelSelectionState)).toMatchObject({
+        hasModelDirective: true,
+        modelSummaryOnly,
+      });
+    },
+  );
+
   it("preserves explicitly suppressed command-shaped text for the model", async () => {
     const body = "/model openai/gpt-5.5";
     mocks.shouldHandleTextCommands.mockReturnValue(true);

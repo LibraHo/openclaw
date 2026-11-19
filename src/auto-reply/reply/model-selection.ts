@@ -162,6 +162,7 @@ export async function createModelSelectionState(params: {
   provider: string;
   model: string;
   hasModelDirective: boolean;
+  modelSummaryOnly?: boolean;
   hasOneTurnModelOverride?: boolean;
   skipStoredModelOverride?: boolean;
   /** True when heartbeat.model was explicitly resolved for this run.
@@ -192,14 +193,6 @@ export async function createModelSelectionState(params: {
     defaultProvider,
     defaultModel,
   } = params;
-  const loadRuntimeCatalogSnapshot = async (): Promise<ModelCatalogSnapshot> =>
-    params.preparedModelCatalog ??
-    (await (
-      await loadPreparedModelCatalogRuntime()
-    ).loadPreparedModelCatalogSnapshot({
-      config: cfg,
-      ...(params.agentId ? { agentId: params.agentId } : {}),
-    }));
   const runtimeModelNormalization = resolveRuntimeNormalization(cfg);
   const { manifestPlugins } = runtimeModelNormalization;
 
@@ -232,6 +225,25 @@ export async function createModelSelectionState(params: {
     configured: buildConfiguredModelCatalog({ cfg, manifestPlugins }),
     prepared: params.preparedModelCatalog?.entries,
   });
+  const loadRuntimeCatalogSnapshot = async (): Promise<ModelCatalogSnapshot> => {
+    if (params.preparedModelCatalog) {
+      return params.preparedModelCatalog;
+    }
+    const runtime = await loadPreparedModelCatalogRuntime();
+    const input = { config: cfg, ...(params.agentId ? { agentId: params.agentId } : {}) };
+    if (params.modelSummaryOnly) {
+      // A bare /model shows the selection and a browse button. Provider discovery
+      // can wait for a request that actually needs the available models.
+      return (
+        runtime.getAvailablePreparedModelCatalogSnapshot(input) ?? {
+          entries: configuredModelCatalog,
+          routeVariants: [],
+          authoritative: false,
+        }
+      );
+    }
+    return await runtime.loadPreparedModelCatalogSnapshot(input);
+  };
   const needsModelCatalog =
     params.hasModelDirective ||
     (hasAllowlist && visibilityPolicy.hasProviderWildcards && !defaultModelVisibleByWildcard);
@@ -582,7 +594,13 @@ export async function createModelSelectionState(params: {
     }
     // Capability resolution may need prepared automatic candidates that are not
     // manually selectable under the current visibility policy.
-    let catalog = configuredModelCatalog;
+    let catalog =
+      params.modelSummaryOnly && modelCatalog
+        ? mergePreparedConfiguredCatalog({
+            configured: configuredModelCatalog,
+            prepared: modelCatalog,
+          })
+        : configuredModelCatalog;
     const hasReasoning = (entries: ModelCatalog) =>
       findSelectedCatalogEntry({
         catalog: entries,
@@ -593,7 +611,7 @@ export async function createModelSelectionState(params: {
       const manifestCatalog = buildThinkingCatalog(await loadManifestCatalog());
       if (hasReasoning(manifestCatalog)) {
         catalog = manifestCatalog;
-      } else {
+      } else if (!params.modelSummaryOnly) {
         // Capability reads stay scoped to the actual selection, including a model
         // chosen after this state was prepared. Never discover every provider here.
         const { loadProviderScopedThinkingCatalog } = await loadPreparedModelCatalogRuntime();

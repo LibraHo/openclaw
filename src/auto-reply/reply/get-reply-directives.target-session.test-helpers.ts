@@ -1,9 +1,9 @@
 export function parseInlineDirectivesForTargetSessionTest(body: string) {
   const normalized = body.trim();
   const modelDirective = normalized.match(/(?:^|\n)\/model\s+(\S+)/)?.[1];
-  if (modelDirective) {
+  if (modelDirective || normalized === "/model") {
     return {
-      cleaned: normalized.replace(/(?:^|\n)\/model\s+\S+/, "").trim(),
+      cleaned: normalized.replace(/(?:^|\n)\/model(?:\s+\S+)?/, "").trim(),
       hasThinkDirective: false,
       hasVerboseDirective: false,
       hasTraceDirective: false,
