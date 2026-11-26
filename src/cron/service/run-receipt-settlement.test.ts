@@ -4,8 +4,10 @@ import { createDeferred } from "../../../test/helpers/promise.js";
 import { openOpenClawStateDatabase } from "../../state/openclaw-state-db.js";
 import { CronService } from "../service.js";
 import { setupCronServiceSuite } from "../service.test-harness.js";
-import { saveCronStore } from "../store.js";
+import { loadCronStore, saveCronStore } from "../store.js";
 import { cronStoreKey } from "../store/key.js";
+import { inspectActiveCronRunReceipt } from "../store/run-receipt-store.js";
+import { readCronTaskRunHistoryPage } from "../task-run-history.js";
 import type { CronJob } from "../types.js";
 
 const { logger, makeStorePath } = setupCronServiceSuite({
@@ -53,6 +55,60 @@ function latestReceiptStatus(storePath: string, jobId: string): string | undefin
 }
 
 describe("cron run receipt settlement", () => {
+  it("preserves a recorded timeout and its retry schedule across restarts", async () => {
+    vi.useRealTimers();
+    const { storePath } = await makeStorePath();
+    const job = makeTimedJob("timeout-restart", Date.now() + 60_000);
+    await saveCronStore(storePath, { version: 1, jobs: [job] });
+    const lateResult = createDeferred<{ status: "ok" }>();
+    const owner = makeService(storePath, () => lateResult.promise);
+    const successorRunner = vi.fn(async () => ({ status: "ok" as const }));
+    const readHistory = () =>
+      readCronTaskRunHistoryPage({ storeKey: cronStoreKey(storePath), jobId: job.id }).entries;
+    try {
+      await expect(owner.run(job.id, "force")).resolves.toEqual({ ok: true, ran: true });
+      const receipt = inspectActiveCronRunReceipt({ storePath, jobId: job.id });
+      expect(receipt).toBeDefined();
+      const history = readHistory();
+      expect(history).toEqual([
+        expect.objectContaining({ status: "error", error: "cron: job execution timed out" }),
+      ]);
+      const savedJob = (await loadCronStore(storePath)).jobs[0];
+      expect(savedJob?.state.runningAtMs).toBeUndefined();
+      expect(savedJob?.state.nextRunAtMs).toBeGreaterThan(Date.now());
+      owner.stop();
+      // Simulate losing the owner after the timeout was saved but before settlement.
+      openOpenClawStateDatabase()
+        .db.prepare("UPDATE cron_run_receipts SET owner_pid = ? WHERE receipt_id = ?")
+        .run(2_147_483_647, receipt!.receiptId);
+
+      for (let restart = 0; restart < 2; restart += 1) {
+        const successor = makeService(storePath, successorRunner);
+        try {
+          await successor.start();
+          const row = openOpenClawStateDatabase()
+            .db.prepare(
+              "SELECT status, finished_at_ms, error_text FROM cron_run_receipts WHERE receipt_id = ?",
+            )
+            .get(receipt!.receiptId);
+          expect(row).toMatchObject({
+            status: "error",
+            finished_at_ms: history[0]!.ts,
+            error_text: history[0]!.error,
+          });
+          expect(readHistory()).toEqual(history);
+          expect((await loadCronStore(storePath)).jobs[0]).toEqual(savedJob);
+        } finally {
+          successor.stop();
+        }
+      }
+      expect(successorRunner).not.toHaveBeenCalled();
+    } finally {
+      lateResult.resolve({ status: "ok" });
+      owner.stop();
+    }
+  });
+
   it.each(["startup", "manual"] as const)(
     "retains the %s execution owner through settlement",
     async (source) => {

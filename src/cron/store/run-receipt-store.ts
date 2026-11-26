@@ -18,6 +18,7 @@ import {
 import { getFileLockProcessStartTime, isPidDefinitelyDead } from "../../shared/pid-alive.js";
 import type { DB as OpenClawStateDatabase } from "../../state/openclaw-state-db.generated.js";
 import {
+  openOpenClawStateDatabase,
   runOpenClawStateWriteTransaction,
   type OpenClawStateDatabaseOptions,
 } from "../../state/openclaw-state-db.js";
@@ -532,6 +533,18 @@ export function listActiveCronRunReceiptJobIdsInDatabase(
   storePath: string,
 ) {
   return new Set(activeRow(database, cronStoreKey(storePath)).map((row) => row.job_id));
+}
+
+export function listActiveCronRunReceipts(storePath: string): CronRunReceiptRecoveryCandidate[] {
+  const { db } = openOpenClawStateDatabase();
+  return executeSqliteQuerySync(
+    db,
+    query(db)
+      .selectFrom("cron_run_receipts")
+      .selectAll()
+      .where("store_key", "=", cronStoreKey(storePath))
+      .where("status", "=", "running"),
+  ).rows.map((row) => receiptHandle(receiptFromRow(row)));
 }
 
 export function inspectActiveCronRunReceipt(params: {

@@ -16,6 +16,7 @@ import {
   inspectActiveCronRunReceipt,
   isCronRunReceiptOwnerStale,
   listActiveCronRunReceiptJobIdsInDatabase,
+  listActiveCronRunReceipts,
   type CronRunReceiptRecoveryCandidate,
 } from "../store/run-receipt-store.js";
 import type { CronJob } from "../types.js";
@@ -64,6 +65,31 @@ function exactReceiptMatches(
   );
 }
 
+/** Finalization may have saved history and retired the job marker before execution settled. */
+function retireUnmarkedReceipt(
+  database: OpenClawStateDatabase["db"],
+  receipt: CronRunReceiptRecoveryCandidate,
+  nowMs: number,
+  interruptionError: string,
+): void {
+  const { finalized } = findCronTaskRunRecoveryInDatabase({
+    database,
+    jobId: receipt.jobId,
+    startedAt: receipt.startedAtMs,
+    storeKey: receipt.storeKey,
+    receiptId: receipt.receiptId,
+  });
+  finishCronRunReceiptInDatabase({
+    database,
+    handle: receipt,
+    status: finalized
+      ? resolveCronRunReceiptTerminalStatus(finalized.entry.status, finalized.triggerEval?.fired)
+      : "interrupted",
+    finishedAtMs: finalized?.entry.ts ?? nowMs,
+    error: finalized ? finalized.entry.error : interruptionError,
+  });
+}
+
 function repairInDatabase(params: {
   state: CronServiceState;
   database: OpenClawStateDatabase;
@@ -98,13 +124,12 @@ function repairInDatabase(params: {
     : undefined;
   if (!row || !job) {
     if (proposal.receipt && currentReceipt) {
-      finishCronRunReceiptInDatabase({
-        database: database.db,
-        handle: proposal.receipt,
-        status: "interrupted",
-        finishedAtMs: state.deps.nowMs(),
-        error: "cron: owner unavailable after the job row was finalized",
-      });
+      retireUnmarkedReceipt(
+        database.db,
+        currentReceipt,
+        state.deps.nowMs(),
+        "cron: owner unavailable after the job row was finalized",
+      );
       return { kind: "repaired", notifications: [] };
     }
     return { kind: "superseded" };
@@ -129,13 +154,12 @@ function repairInDatabase(params: {
   if (proposal.runningAtMs !== undefined) {
     if (job.state.runningAtMs !== proposal.runningAtMs) {
       if (proposal.receipt && currentReceipt) {
-        finishCronRunReceiptInDatabase({
-          database: database.db,
-          handle: proposal.receipt,
-          status: "interrupted",
-          finishedAtMs: state.deps.nowMs(),
-          error: "cron: owner unavailable after run state was already finalized",
-        });
+        retireUnmarkedReceipt(
+          database.db,
+          currentReceipt,
+          state.deps.nowMs(),
+          "cron: owner unavailable after run state was already finalized",
+        );
         return { kind: "repaired", notifications: [] };
       }
       return { kind: "superseded", ...(currentReceipt ? { receipt: currentReceipt } : {}) };
@@ -216,13 +240,15 @@ function repairInDatabase(params: {
   }
   if (!changed) {
     if (proposal.receipt && currentReceipt && params.proposedReceiptIsStale) {
-      finishCronRunReceiptInDatabase({
-        database: database.db,
-        handle: proposal.receipt,
-        status: "interrupted",
-        finishedAtMs: state.deps.nowMs(),
-        error: "cron: owner unavailable after run marker retirement",
-      });
+      if (job.state.queuedAtMs !== undefined || job.state.runningAtMs !== undefined) {
+        return { kind: "superseded", receipt: currentReceipt };
+      }
+      retireUnmarkedReceipt(
+        database.db,
+        currentReceipt,
+        state.deps.nowMs(),
+        "cron: owner unavailable after run marker retirement",
+      );
       return { kind: "repaired", notifications };
     }
     return { kind: "superseded", ...(currentReceipt ? { receipt: currentReceipt } : {}) };
@@ -258,7 +284,20 @@ export function proposeCronRunRecovery(
   };
 }
 
-/** Reconciles the bounded durable marker set so live siblings can adopt dead owners. */
+export function listUnmarkedCronRunRecoveryProposals(
+  state: CronServiceState,
+): CronRunRecoveryProposal[] {
+  const markedJobIds = new Set(
+    (state.store?.jobs ?? [])
+      .filter((job) => job.state?.queuedAtMs !== undefined || job.state?.runningAtMs !== undefined)
+      .map((job) => job.id),
+  );
+  return listActiveCronRunReceipts(state.deps.storePath)
+    .filter((receipt) => !markedJobIds.has(receipt.jobId))
+    .map((receipt) => ({ jobId: receipt.jobId, receipt }));
+}
+
+/** Reconciles running markers and receipts still settling so siblings can adopt dead owners. */
 export function recoverNonTerminalCronRunReceipts(state: CronServiceState): {
   repaired: boolean;
   receipts: CronRunReceiptRecoveryCandidate[];
@@ -267,13 +306,16 @@ export function recoverNonTerminalCronRunReceipts(state: CronServiceState): {
   let repaired = false;
   const receipts: CronRunReceiptRecoveryCandidate[] = [];
   const notifications: DeferredCronNotifications = [];
+  const proposals = listUnmarkedCronRunRecoveryProposals(state);
   for (const job of state.store?.jobs ?? []) {
     const queuedAtMs = job.state.queuedAtMs;
     const runningAtMs = job.state.runningAtMs;
     if (queuedAtMs === undefined && runningAtMs === undefined) {
       continue;
     }
-    const proposal = proposeCronRunRecovery(state, job.id, queuedAtMs, runningAtMs);
+    proposals.push(proposeCronRunRecovery(state, job.id, queuedAtMs, runningAtMs));
+  }
+  for (const proposal of proposals) {
     const result = recoverCronRunProposal(state, proposal);
     if (result.kind === "live") {
       if (result.receipt.ownerPid !== process.pid) {

@@ -13,6 +13,7 @@ import { locked } from "./locked.js";
 import { emitCronRunFinished } from "./ops-run-preparation.js";
 import { cancelCronRunAdmissionWaiters } from "./run-admission.js";
 import {
+  listUnmarkedCronRunRecoveryProposals,
   proposeCronRunRecovery,
   recomputeUnownedCronSchedules,
   recoverCronRunProposal,
@@ -146,7 +147,7 @@ export async function start(state: CronServiceState): Promise<void> {
         await ensureLoaded(state, { forceReload: true, skipRecompute: true });
       }
     }
-    const proposals: CronRunRecoveryProposal[] = [];
+    const proposals = listUnmarkedCronRunRecoveryProposals(state);
     for (const job of state.store?.jobs ?? []) {
       job.state ??= {};
       if (typeof job.state.queuedAtMs === "number") {
