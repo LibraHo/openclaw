@@ -1,10 +1,13 @@
 {
-  "customRelease": "2026.8.35-F",
+  "customRelease": "2026.8.35-G",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-E4",
-  "previousSourceCommit": "7de41ece2d1ac51e65199cb152a384a5af905349",
-  "deployment": "F candidate",
+  "previousRelease": "2026.8.35-F",
+  "previousSourceCommit": "32b8adabb7fea9a6f3a993cce0ada371fde5ad4a",
+  "deployment": "G candidate",
+  "gBackports": {
+    "331eb67e2f67e1bfeac8b3c5594384f8ec77e080": "Recover the exact recorded Cron outcome after owner exit, retaining the retry schedule and fencing overlapping execution."
+  },
   "localFixes": [
     "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior.",
     "The bare /model command uses the prepared model catalog and skips provider discovery while composing the menu."

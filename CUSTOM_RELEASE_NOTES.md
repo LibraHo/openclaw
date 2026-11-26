@@ -1,3 +1,8 @@
+# Custom OpenClaw 2026.8.35-G
+
+- Recover a saved Cron timeout after the Gateway restarts with an unsettled receipt. Preserve the recorded outcome and retry schedule, and keep a live prior execution fenced (adapted from upstream 331eb67).
+- Stamp `2026.8.35-G` in the compiled build and CLI version output. Keep the F dependency set and Node 24.15.0 runtime.
+
 # Custom OpenClaw 2026.8.35-F
 
 - Open the bare `/model` menu using the prepared catalog. Explicit model selections continue to use the existing validation path.
