@@ -122,6 +122,9 @@ function readMemorySearchToolCooldown(key: string): MemoryCorpusFailure | undefi
 }
 
 function recordMemorySearchToolCooldown(key: string, failure: MemoryCorpusFailure): void {
+  if (failure.deadline) {
+    return;
+  }
   memorySearchToolCooldowns.set(key, {
     until: Date.now() + MEMORY_SEARCH_TOOL_COOLDOWN_MS,
     ...failure,

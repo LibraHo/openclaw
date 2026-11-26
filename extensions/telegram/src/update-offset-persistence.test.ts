@@ -1,4 +1,4 @@
-// Telegram tests cover monotonic update-offset persistence and retry.
+// Telegram tests cover confirmed update-offset persistence and retry.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTelegramUpdateOffsetPersistence } from "./update-offset-persistence.js";
 
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe("createTelegramUpdateOffsetPersistence", () => {
-  it("retries a failed write and coalesces the highest pending update", async () => {
+  it("retries a failed write with the latest pending offset even when IDs restart", async () => {
     vi.useFakeTimers();
     const writes: number[] = [];
     let failFirstWrite = true;
@@ -43,22 +43,22 @@ describe("createTelegramUpdateOffsetPersistence", () => {
     persistence.persistUpdateId(101);
     await flushMicrotasks();
     persistence.persistUpdateId(103);
-    persistence.persistUpdateId(102);
+    persistence.persistUpdateId(42);
 
     expect(writes).toEqual([101]);
-    expect(persistence.getAcceptedUpdateId()).toBe(103);
+    expect(persistence.getAcceptedUpdateId()).toBe(42);
     expect(persistence.getCommittedUpdateId()).toBe(100);
     expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ attempt: 1, updateId: 101 }));
 
     await vi.advanceTimersByTimeAsync(5_000);
     await flushMicrotasks();
 
-    expect(writes).toEqual([101, 103]);
-    expect(persistence.getCommittedUpdateId()).toBe(103);
+    expect(writes).toEqual([101, 42]);
+    expect(persistence.getCommittedUpdateId()).toBe(42);
     await persistence.stop();
   });
 
-  it("never regresses when a lower update arrives during a higher write", async () => {
+  it("writes a lower confirmed offset after an earlier write completes", async () => {
     const write = deferred();
     const writes: number[] = [];
     const persistence = createTelegramUpdateOffsetPersistence({
@@ -72,14 +72,14 @@ describe("createTelegramUpdateOffsetPersistence", () => {
     });
 
     persistence.persistUpdateId(103);
-    persistence.persistUpdateId(102);
+    persistence.persistUpdateId(42);
     await flushMicrotasks();
     write.resolve();
     await flushMicrotasks();
 
-    expect(writes).toEqual([103]);
-    expect(persistence.getCommittedUpdateId()).toBe(103);
+    expect(writes).toEqual([103, 42]);
     await persistence.stop();
+    expect(persistence.getCommittedUpdateId()).toBe(42);
   });
 
   it("restarts the drain when a higher update arrives during teardown", async () => {

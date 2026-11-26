@@ -321,7 +321,7 @@ function resolveGatewayLockPaths(env: NodeJS.ProcessEnv, suppliedLockDir?: strin
 type GatewayLockObservationOptions = Pick<
   GatewayLockOptions,
   "env" | "lockDir" | "platform" | "readProcessCmdline" | "readProcessStartTime"
-> & { requireInspection?: boolean };
+> & { requireInspection?: boolean; requireStateOwner?: boolean };
 
 export async function readActiveGatewayLockPort(
   opts: GatewayLockObservationOptions = {},
@@ -333,7 +333,10 @@ export async function readActiveGatewayLockIdentity(
   opts: GatewayLockObservationOptions = {},
 ): Promise<GatewayLockIdentity | undefined> {
   const env = opts.env ?? process.env;
-  const { configLockPath, stateLockPath } = resolveGatewayLockPaths(env, opts.lockDir);
+  const { configLockPath, stateLockPath, stateDir } = resolveGatewayLockPaths(env, opts.lockDir);
+  if (opts.requireStateOwner) {
+    return await readVerifiedGatewayLockIdentity(stateLockPath, opts, stateDir);
+  }
   const configIdentity = await readVerifiedGatewayLockIdentity(configLockPath, opts);
   return configIdentity ?? (await readVerifiedGatewayLockIdentity(stateLockPath, opts));
 }
@@ -341,19 +344,37 @@ export async function readActiveGatewayLockIdentity(
 async function readVerifiedGatewayLockIdentity(
   lockPath: string,
   opts: GatewayLockObservationOptions,
+  requiredStateDir?: string,
 ): Promise<GatewayLockIdentity | undefined> {
   const payload = await readLockPayload(lockPath, opts.requireInspection);
   if (!payload || (payload.role && payload.role !== "gateway")) {
     return undefined;
   }
-  const ownerStatus = await resolveGatewayOwnerStatus(
-    payload.pid,
-    payload,
-    opts.platform ?? process.platform,
-    opts.readProcessCmdline,
-    opts.readProcessStartTime,
-    { trustUnknownCmdlineOwner: false },
-  );
+  const platform = opts.platform ?? process.platform;
+  let ownerStatus: LockOwnerStatus;
+  if (requiredStateDir !== undefined) {
+    if (
+      (payload.role !== "gateway" && payload.cronOwnerProjection !== "dynamic-default-v1") ||
+      payload.stateDir !== requiredStateDir ||
+      !payload.ownerId ||
+      payload.startTime === undefined ||
+      !isPidAlive(payload.pid)
+    ) {
+      return undefined;
+    }
+    const readStartTime =
+      opts.readProcessStartTime ?? ((pid: number) => readProcessStartTime(pid, platform));
+    ownerStatus = readStartTime(payload.pid) === payload.startTime ? "alive" : "unknown";
+  } else {
+    ownerStatus = await resolveGatewayOwnerStatus(
+      payload.pid,
+      payload,
+      platform,
+      opts.readProcessCmdline,
+      opts.readProcessStartTime,
+      { trustUnknownCmdlineOwner: false },
+    );
+  }
   // Discovery may omit an unverifiable owner; mutation preflight must preserve unknown.
   if (
     opts.requireInspection &&

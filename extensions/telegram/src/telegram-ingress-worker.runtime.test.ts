@@ -25,7 +25,12 @@ function htmlResponse(status: number, body: string): Response {
 
 function createRuntime(
   responses: Response[],
-  options: { stopAfterPollSuccesses?: number; timeoutSeconds?: number } = {},
+  options: {
+    stopAfterPollSuccesses?: number;
+    timeoutSeconds?: number;
+    initialUpdateId?: number;
+    acknowledgeUpdate?: (update: unknown) => number;
+  } = {},
 ): {
   calls: number[];
   pollBodies: Array<Record<string, unknown>>;
@@ -49,7 +54,7 @@ function createRuntime(
         sendCommand({
           type: "spool-ack",
           requestId: message.requestId,
-          result: { ok: true, updateId: 42 },
+          result: { ok: true, updateId: options.acknowledgeUpdate?.(message.update) ?? 42 },
         });
       }
       if (message.type === "poll-success") {
@@ -76,7 +81,7 @@ function createRuntime(
     options: {
       token: "test-auth-token",
       accountId: "acct",
-      initialUpdateId: null,
+      initialUpdateId: options.initialUpdateId ?? null,
       spoolDir: "/tmp/openclaw-telegram-ingress-worker-test",
       apiRoot: "https://api.telegram.test",
       timeoutSeconds: options.timeoutSeconds ?? 1,
@@ -99,6 +104,33 @@ afterEach(() => {
 });
 
 describe("telegram ingress worker poll cadence", () => {
+  it("confirms lower update IDs after Telegram restarts its sequence", async () => {
+    vi.useFakeTimers();
+    const { pollBodies, messages, done } = createRuntime(
+      [
+        jsonResponse(200, {
+          ok: true,
+          result: [{ update_id: 30_739_880 }, { update_id: 30_739_881 }],
+        }),
+        jsonResponse(200, { ok: true, result: [] }),
+      ],
+      {
+        stopAfterPollSuccesses: 2,
+        initialUpdateId: 879_582_717,
+        acknowledgeUpdate: (update) => (update as { update_id: number }).update_id,
+      },
+    );
+
+    await flushRuntime();
+    await done;
+
+    expect(pollBodies.map((body) => body.offset)).toEqual([879_582_718, 30_739_882]);
+    expect(messages.filter((message) => message.type === "spooled")).toEqual([
+      { type: "spooled", updateId: 30_739_880, queued: 2 },
+      { type: "spooled", updateId: 30_739_881, queued: 2 },
+    ]);
+  });
+
   it("confirms polling connectivity before entering the first long poll", async () => {
     vi.useFakeTimers();
     const runtime = createRuntime(
@@ -182,7 +214,7 @@ describe("telegram ingress worker poll cadence", () => {
 });
 
 describe("telegram ingress worker durable-before-offset", () => {
-  it("advances getUpdates offset only after parent spool-ack commits", async () => {
+  it("advances a reset getUpdates offset only after parent spool-ack commits", async () => {
     vi.useFakeTimers();
     const messages: TelegramIngressWorkerMessage[] = [];
     const listeners = new Set<(message: TelegramIngressWorkerCommand) => void>();
@@ -241,7 +273,7 @@ describe("telegram ingress worker durable-before-offset", () => {
       options: {
         token: "test-auth-token",
         accountId: "acct",
-        initialUpdateId: null,
+        initialUpdateId: 879_582_717,
         spoolDir: "/tmp/openclaw-telegram-ingress-worker-offset-test",
         apiRoot: "https://api.telegram.test",
         timeoutSeconds: 1,
@@ -257,7 +289,7 @@ describe("telegram ingress worker durable-before-offset", () => {
     // First poll delivered an update; spool-ack is still held.
     expect(messages.some((m) => m.type === "update")).toBe(true);
     expect(messages.some((m) => m.type === "spooled")).toBe(false);
-    expect(pollCount).toBe(1);
+    expect(pollBodies.map((body) => body.offset)).toEqual([879_582_718]);
 
     releaseSpool?.();
     await flushRuntime();
@@ -265,8 +297,7 @@ describe("telegram ingress worker durable-before-offset", () => {
     await done;
 
     expect(messages).toContainEqual(expect.objectContaining({ type: "spooled", updateId: 42 }));
-    // Second getUpdates must use offset = lastUpdateId + 1 only after spool-ack.
-    expect(pollBodies[1]?.offset).toBe(43);
+    expect(pollBodies.map((body) => body.offset)).toEqual([879_582_718, 43]);
     expect(pollBodies.map((body) => body.timeout)).toEqual([0, 1]);
   });
 });

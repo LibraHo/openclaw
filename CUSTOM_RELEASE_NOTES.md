@@ -1,6 +1,10 @@
 # Custom OpenClaw 2026.8.35-G
 
 - Recover a saved Cron timeout after the Gateway restarts with an unsettled receipt. Preserve the recorded outcome and retry schedule, and keep a live prior execution fenced (adapted from upstream 331eb67).
+- Allow immediate memory search retry after the local search deadline expires. Keep cooldown for provider failures.
+- Compile ordinary MCP output validators when a tool is first called. Register shared schema IDs during catalog loading (#199346).
+- Accept a lower Telegram polling sequence after durable update admission and persist it across restarts (#201167).
+- Check the committed shared-state WAL directly for Doctor's Cron schema probe after verifying the active Gateway owner. Preserve private inspection for unverified owners and plugin startup (#205108, adapted to 8.35).
 - Stamp `2026.8.35-G` in the compiled build and CLI version output. Keep the F dependency set and Node 24.15.0 runtime.
 
 # Custom OpenClaw 2026.8.35-F

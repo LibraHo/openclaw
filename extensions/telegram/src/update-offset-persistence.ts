@@ -1,4 +1,4 @@
-// Telegram plugin module owns monotonic update-offset persistence and retry.
+// Telegram plugin module persists the latest confirmed polling offset and owns retry.
 import {
   computeBackoff,
   sleepWithAbort,
@@ -89,7 +89,8 @@ export function createTelegramUpdateOffsetPersistence(
       options.onInvalidUpdateId(updateId);
       return;
     }
-    if (acceptedUpdateId !== null && normalizedUpdateId <= acceptedUpdateId) {
+    // Isolated polling confirms updates in order, including a new lower sequence.
+    if (normalizedUpdateId === acceptedUpdateId) {
       return;
     }
     acceptedUpdateId = normalizedUpdateId;

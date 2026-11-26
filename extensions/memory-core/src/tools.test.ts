@@ -301,7 +301,7 @@ describe("memory_search unavailable payloads", () => {
     ).toMatchObject({
       warning: "Memory search did not finish within its time limit.",
       action:
-        "Retry memory_search after a short wait: a memory-corpus timeout pauses retries for up to a minute. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent recall, and rebuild with openclaw memory index --force --agent recall only if it reports the index dirty or incomplete",
+        "Retry memory_search. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent recall, and rebuild with openclaw memory index --force --agent recall only if it reports the index dirty or incomplete",
     });
     expect(buildMemorySearchUnavailableResult("memory_search timed out after 15s")).toMatchObject({
       warning: "Memory search is unavailable due to an embedding/provider error.",
@@ -339,15 +339,18 @@ describe("memory_search unavailable payloads", () => {
     expect(searchCalls).toBe(1);
   });
 
-  it("returns unavailable metadata when memory search does not settle", async () => {
+  it("allows an immediate retry after aborting a search at its deadline", async () => {
     vi.useFakeTimers();
     try {
       let searchCalls = 0;
       let searchSignal: AbortSignal | undefined;
       setMemorySearchImpl(async (opts) => {
         searchCalls += 1;
-        searchSignal = opts?.signal;
-        return await new Promise(() => {});
+        if (searchCalls === 1) {
+          searchSignal = opts?.signal;
+          return await new Promise(() => {});
+        }
+        return [];
       });
       const tool = createMemorySearchToolOrThrow();
 
@@ -359,18 +362,14 @@ describe("memory_search unavailable payloads", () => {
         error: "memory_search timed out after 15s",
         warning: "Memory search did not finish within its time limit.",
         action:
-          "Retry memory_search after a short wait: a memory-corpus timeout pauses retries for up to a minute. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent main, and rebuild with openclaw memory index --force --agent main only if it reports the index dirty or incomplete",
+          "Retry memory_search. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent main, and rebuild with openclaw memory index --force --agent main only if it reports the index dirty or incomplete",
       });
       // The deadline must abort the orphaned search, not just race past it.
       expect(searchSignal?.aborted).toBe(true);
-      const cooldownResult = await tool.execute("search-cooldown", { query: "hello again" });
-      expectUnavailableMemorySearchDetails(cooldownResult.details, {
-        error: "memory_search timed out after 15s",
-        warning: "Memory search did not finish within its time limit.",
-        action:
-          "Retry memory_search after a short wait: a memory-corpus timeout pauses retries for up to a minute. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent main, and rebuild with openclaw memory index --force --agent main only if it reports the index dirty or incomplete",
-      });
-      expect(searchCalls).toBe(1);
+      const retry = await tool.execute("search-retry", { query: "hello again" });
+      expect(retry.details).not.toHaveProperty("unavailable");
+      expect(retry.details).toMatchObject({ results: [] });
+      expect(searchCalls).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -399,7 +398,7 @@ describe("memory_search unavailable payloads", () => {
         error: "memory_search timed out after 15s",
         warning: "Memory search did not finish within its time limit.",
         action:
-          "Retry memory_search after a short wait: a memory-corpus timeout pauses retries for up to a minute. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent main, and rebuild with openclaw memory index --force --agent main only if it reports the index dirty or incomplete",
+          "Retry memory_search. If memory-corpus timeouts persist, run: openclaw memory status --deep --agent main, and rebuild with openclaw memory index --force --agent main only if it reports the index dirty or incomplete",
       });
     } finally {
       vi.useRealTimers();

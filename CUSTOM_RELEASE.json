@@ -6,7 +6,11 @@
   "previousSourceCommit": "32b8adabb7fea9a6f3a993cce0ada371fde5ad4a",
   "deployment": "G candidate",
   "gBackports": {
-    "331eb67e2f67e1bfeac8b3c5594384f8ec77e080": "Recover the exact recorded Cron outcome after owner exit, retaining the retry schedule and fencing overlapping execution."
+    "331eb67e2f67e1bfeac8b3c5594384f8ec77e080": "Recover the exact recorded Cron outcome after owner exit, retaining the retry schedule and fencing overlapping execution.",
+    "7dfbff6bbdabccc10b60c036cd5fe54b9121404f": "Skip memory search cooldown when only the local search deadline expired.",
+    "199346": "Compile ordinary MCP output validators on first call and retain early registration of shared schema IDs.",
+    "201167": "Rebase the Telegram polling cursor on a lower update sequence after durable admission.",
+    "205108": "Read committed shared SQLite WAL directly for the Doctor Cron schema probe after verifying the exact live Gateway owner."
   },
   "localFixes": [
     "Isolated scheduled agent turns own exec completion delivery; child exit receipts do not wake the main session. External hooks and interactive turns retain existing behavior.",

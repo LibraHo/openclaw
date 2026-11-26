@@ -1132,6 +1132,40 @@ describe("session MCP runtime", () => {
     }
   });
 
+  it("blocks a tool with an uncompilable output schema before dispatch", async () => {
+    const tempDir = tempDirTracker.make("bundle-mcp-lazy-schema-");
+    const serverPath = path.join(tempDir, "server.mjs");
+    const logPath = path.join(tempDir, "server.log");
+    await writeListToolsMcpServer({
+      filePath: serverPath,
+      logPath,
+      tools: [
+        {
+          name: "broken",
+          inputSchema: { type: "object" },
+          outputSchema: { type: "object", $ref: "#/$defs/Missing" },
+        },
+        { name: "healthy", inputSchema: { type: "object" } },
+      ],
+    });
+    const runtime = await makeStdioRuntime("session-lazy-schema", "docs", serverPath);
+
+    try {
+      expect((await runtime.getCatalog()).tools.map((entry) => entry.toolName)).toEqual([
+        "broken",
+        "healthy",
+      ]);
+      await expect(runtime.callTool("docs", "broken", {})).rejects.toThrow(/Missing/);
+      await expect(fs.readFile(logPath, "utf8")).resolves.not.toContain("tools/call");
+      await expect(runtime.callTool("docs", "healthy", {})).resolves.toMatchObject({
+        content: [{ type: "text", text: "tool ok" }],
+      });
+      await expect(fs.readFile(logPath, "utf8")).resolves.toContain("tools/call");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   it("validates an in-flight result against its dispatch-time output schema", async () => {
     const tempDir = tempDirTracker.make("bundle-mcp-dispatch-schema-");
     const serverPath = path.join(tempDir, "server.mjs");

@@ -99,7 +99,7 @@ describe("Gateway lock roles", () => {
       lockDir,
       platform: "darwin",
       port: 28789,
-      readProcessStartTime: () => null,
+      readProcessStartTime: () => 100,
       timeoutMs: 30,
     });
     expect(lock).not.toBeNull();
@@ -109,16 +109,40 @@ describe("Gateway lock roles", () => {
 
     const payload = JSON.parse(await fs.readFile(lock.lockPath, "utf8")) as Record<string, unknown>;
     await fs.writeFile(lock.lockPath, JSON.stringify({ ...payload, role: "gateway" }), "utf8");
+    const observation = {
+      env,
+      lockDir,
+      platform: "darwin" as const,
+      readProcessCmdline: () => ["openclaw-gateway"],
+      readProcessStartTime: () => 100,
+    };
     try {
+      await expect(readActiveGatewayLockPort(observation)).resolves.toBe(28789);
       await expect(
-        readActiveGatewayLockPort({
-          env,
-          lockDir,
-          platform: "darwin",
-          readProcessCmdline: () => ["openclaw-gateway"],
-          readProcessStartTime: () => null,
+        readActiveGatewayLockIdentity({ ...observation, requireStateOwner: true }),
+      ).resolves.toMatchObject({ port: 28789 });
+      await expect(
+        readActiveGatewayLockIdentity({
+          ...observation,
+          requireStateOwner: true,
+          readProcessStartTime: () => 101,
         }),
-      ).resolves.toBe(28789);
+      ).resolves.toBeUndefined();
+      const statePayload = JSON.parse(await fs.readFile(lock.stateLockPath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      try {
+        await fs.writeFile(
+          lock.stateLockPath,
+          JSON.stringify({ ...statePayload, stateDir: path.join(stateDir, "different") }),
+        );
+        await expect(
+          readActiveGatewayLockIdentity({ ...observation, requireStateOwner: true }),
+        ).resolves.toBeUndefined();
+      } finally {
+        await fs.writeFile(lock.stateLockPath, JSON.stringify(statePayload));
+      }
     } finally {
       await lock.release();
     }

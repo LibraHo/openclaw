@@ -1607,9 +1607,9 @@ describe("TelegramPollingSession", () => {
     });
   });
 
-  it("recovers offset persistence and suppresses restart replay", async () => {
+  it("recovers a lower offset after write failure and suppresses restart replay", async () => {
     await withTempSpool(async (tempDir) => {
-      let durableUpdateId = 40;
+      let durableUpdateId = 879_582_717;
       const writeUpdateId = vi
         .fn(async (updateId: number) => {
           durableUpdateId = updateId;

@@ -270,14 +270,16 @@ export async function runTelegramIngressWorkerRuntime(params: {
         if (!Array.isArray(result)) {
           throw new Error("Telegram getUpdates returned a non-array result.");
         }
+        let confirmedResponseUpdateId: number | undefined;
         for (const update of result) {
           if (stopped) {
             break;
           }
           const updateId = await requestSpoolUpdate({ update, queued: result.length });
-          if (lastUpdateId === null || updateId > lastUpdateId) {
-            lastUpdateId = updateId;
-          }
+          // A new Telegram sequence can start below the previous offset. Keep
+          // only progress durably confirmed within this response, even on failure.
+          confirmedResponseUpdateId = Math.max(confirmedResponseUpdateId ?? updateId, updateId);
+          lastUpdateId = confirmedResponseUpdateId;
           port.postMessage({ type: "spooled", updateId, queued: result.length });
         }
         pollingConfirmed = true;

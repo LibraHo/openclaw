@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { clearNodeSqliteKyselyCacheForDatabase } from "../infra/kysely-sync-cache-state.js";
@@ -174,4 +174,38 @@ export function withExistingOpenClawStateDatabaseArtifactPreservingReadOnly<T>(
   } finally {
     prepared.cleanup();
   }
+}
+
+/** Optimize Doctor's selected read-only probe while preserving unowned SQLite artifacts. */
+export async function withExistingOpenClawStateDatabaseDoctorReadOnly<T>(
+  operation: (database: OpenClawStateReadOnlyDatabase) => T,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<T | undefined> {
+  const pathname = resolveReadOnlyPath({ env });
+  const options = { env, path: pathname };
+  const reused = withOpenClawStateDatabaseReadOnlyIfOpen(operation, options, pathname);
+  if (reused.reused) {
+    return reused.value;
+  }
+  if (!existingPathOrUndefined(pathname)) {
+    return undefined;
+  }
+  const hasCurrentWalPair = () =>
+    lstatSync(pathname, { throwIfNoEntry: false })?.isFile() &&
+    lstatSync(`${pathname}-wal`, { throwIfNoEntry: false })?.isFile() &&
+    lstatSync(`${pathname}-shm`, { throwIfNoEntry: false })?.isFile() &&
+    !lstatSync(`${pathname}-journal`, { throwIfNoEntry: false });
+  // A verified live owner already holds these SQLite artifacts. A private
+  // snapshot remains necessary when ownership or the WAL pair is uncertain.
+  if (hasCurrentWalPair()) {
+    const { readActiveGatewayLockIdentity } = await import("../infra/gateway-lock.js");
+    if (
+      (await readActiveGatewayLockIdentity({ env, requireStateOwner: true })) &&
+      hasCurrentWalPair() &&
+      !openClawStateDatabaseCache.getOpenClawStateDatabaseIfOpenAtPath(pathname)
+    ) {
+      return withFreshOpenClawStateDatabaseReadOnly(operation, options, pathname);
+    }
+  }
+  return withExistingOpenClawStateDatabaseArtifactPreservingReadOnly(operation, options);
 }

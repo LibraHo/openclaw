@@ -1,5 +1,9 @@
+import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assertCronStateSchemaSupported } from "../commands/doctor/cron/schema-safety.js";
+import * as gatewayLock from "../infra/gateway-lock.js";
+import { openNodeSqliteDatabase } from "../infra/node-sqlite.js";
 import { withTempDir } from "../test-utils/temp-dir.js";
 
 const snapshotMocks = vi.hoisted(() => ({
@@ -37,9 +41,43 @@ beforeEach(() => {
 
 afterEach(() => {
   closeOpenClawStateDatabaseForTest();
+  vi.restoreAllMocks();
 });
 
 describe("artifact-preserving shared-state reads", () => {
+  it("checks the committed live WAL without copying the verified Gateway state", async () => {
+    await withTempDir("doctor-state-live-", async (stateDir) => {
+      const options = createOptions(stateDir);
+      openOpenClawStateDatabase(options);
+      closeOpenClawStateDatabaseForTest();
+      const writer = openNodeSqliteDatabase(options.path);
+      const owner = vi.spyOn(gatewayLock, "readActiveGatewayLockIdentity").mockResolvedValue({
+        pid: 123,
+        port: 18789,
+        createdAt: "2026-11-26T00:00:00Z",
+      });
+      try {
+        writer.exec(
+          "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=9999",
+        );
+        expect(fs.existsSync(`${options.path}-wal`)).toBe(true);
+        await expect(async () => await assertCronStateSchemaSupported(options.env)).rejects.toThrow(
+          /9999/u,
+        );
+        expect(owner).toHaveBeenCalledOnce();
+        expect(snapshotMocks.inProcess).not.toHaveBeenCalled();
+        expect(snapshotMocks.isolated).not.toHaveBeenCalled();
+        owner.mockResolvedValue(undefined);
+        await expect(async () => await assertCronStateSchemaSupported(options.env)).rejects.toThrow(
+          /9999/u,
+        );
+        expect(snapshotMocks.inProcess).toHaveBeenCalledOnce();
+      } finally {
+        writer.close();
+      }
+    });
+  });
+
   it("prepares snapshots in-process when this process has no writable handle", async () => {
     await withTempDir("openclaw-state-readonly-in-process-", async (stateDir) => {
       const options = createOptions(stateDir);
@@ -67,6 +105,7 @@ describe("artifact-preserving shared-state reads", () => {
         expect(snapshotMocks.inProcess).not.toHaveBeenCalled();
       } finally {
         opened.db.exec("ROLLBACK");
+        closeOpenClawStateDatabaseForTest();
       }
     });
   });
@@ -75,12 +114,15 @@ describe("artifact-preserving shared-state reads", () => {
     await withTempDir("openclaw-state-readonly-reuse-", async (stateDir) => {
       const options = createOptions(stateDir);
       openOpenClawStateDatabase(options);
-
-      expect(
-        withExistingOpenClawStateDatabaseArtifactPreservingReadOnly(() => "read", options),
-      ).toBe("read");
-      expect(snapshotMocks.isolated).not.toHaveBeenCalled();
-      expect(snapshotMocks.inProcess).not.toHaveBeenCalled();
+      try {
+        expect(
+          withExistingOpenClawStateDatabaseArtifactPreservingReadOnly(() => "read", options),
+        ).toBe("read");
+        expect(snapshotMocks.isolated).not.toHaveBeenCalled();
+        expect(snapshotMocks.inProcess).not.toHaveBeenCalled();
+      } finally {
+        closeOpenClawStateDatabaseForTest();
+      }
     });
   });
 });

@@ -711,13 +711,25 @@ describe("memory tools", () => {
     expect(details.warning).toContain("sqlite support missing");
   });
 
-  it("cooldowns primary memory when corpus=all memory search stalls", async () => {
+  it("allows primary memory to recover on the next corpus=all search after a stall", async () => {
     vi.useFakeTimers();
     try {
       let searchCalls = 0;
       setMemorySearchImpl(async () => {
         searchCalls += 1;
-        return await new Promise(() => {});
+        if (searchCalls === 1) {
+          return await new Promise(() => {});
+        }
+        return [
+          {
+            path: "MEMORY.md",
+            startLine: 5,
+            endLine: 7,
+            score: 0.9,
+            snippet: "Alpha memory entry",
+            source: "memory" as const,
+          },
+        ];
       });
       registerMemoryCorpusSupplement("memory-wiki", {
         search: async () => [
@@ -753,29 +765,22 @@ describe("memory tools", () => {
         warning: expect.stringContaining("Memory corpus unavailable"),
       });
 
-      const wikiOnlyResult = await tool.execute("call_all_after_stalled_memory", {
+      const retry = await tool.execute("call_all_after_stalled_memory", {
         query: "alpha",
         corpus: "all",
       });
-      const details = wikiOnlyResult.details as {
-        results: Array<{ corpus: string; path: string }>;
-        corpora: Array<{ corpus: string; outcome: string; error?: string }>;
-        warning?: string;
-      };
-      expect(details.results.map((entry) => [entry.corpus, entry.path])).toEqual([
-        ["wiki", "entities/alpha.md"],
-      ]);
-      expect(details.corpora).toEqual([
-        {
-          corpus: "memory",
-          outcome: "unavailable",
-          error: "memory_search timed out after 15s",
-        },
-        { corpus: "wiki", outcome: "ok" },
-      ]);
-      expect(details.warning).toContain("Memory corpus unavailable");
-      expect(details.warning).toContain("memory_search timed out after 15s");
-      expect(searchCalls).toBe(1);
+      expect(retry.details).toMatchObject({
+        results: [
+          { corpus: "wiki", path: "entities/alpha.md" },
+          { corpus: "memory", path: "MEMORY.md" },
+        ],
+        corpora: [
+          { corpus: "memory", outcome: "ok" },
+          { corpus: "wiki", outcome: "ok" },
+        ],
+      });
+      expect(retry.details).not.toHaveProperty("warning");
+      expect(searchCalls).toBe(2);
     } finally {
       vi.useRealTimers();
     }
