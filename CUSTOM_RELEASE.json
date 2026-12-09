@@ -1,10 +1,17 @@
 {
-  "customRelease": "2026.8.35-G",
+  "customRelease": "2026.8.35-H",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-F",
-  "previousSourceCommit": "32b8adabb7fea9a6f3a993cce0ada371fde5ad4a",
-  "deployment": "G candidate",
+  "previousRelease": "2026.8.35-G",
+  "previousSourceCommit": "1fd19a6dd1901287c0dec9f234d0fdabe40018fb",
+  "deployment": "H candidate",
+  "hBackports": {
+    "211052": "Leave unclaimed reconnect deliveries for startup recovery when the Gateway is stopping.",
+    "206390": "Omit malformed generated providers from the root model catalog and retain valid providers.",
+    "206675": "Validate deferred MCP tool arguments and report a bounded input schema when correction is needed.",
+    "210583": "Use the current completed catalog to resolve explicit model switches.",
+    "208294": "Bind detached queued runs to the plugin generation admitted for that run."
+  },
   "gBackports": {
     "331eb67e2f67e1bfeac8b3c5594384f8ec77e080": "Recover the exact recorded Cron outcome after owner exit, retaining the retry schedule and fencing overlapping execution.",
     "7dfbff6bbdabccc10b60c036cd5fe54b9121404f": "Skip memory search cooldown when only the local search deadline expired.",
