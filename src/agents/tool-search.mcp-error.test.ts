@@ -8,8 +8,14 @@ import {
 } from "openclaw/plugin-sdk/llm";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
+import {
+  initializeGlobalHookRunner,
+  resetGlobalHookRunner,
+} from "../plugins/hook-runner-global.js";
+import { createMockPluginRegistry } from "../plugins/hooks.test-fixtures.js";
 import { materializeBundleMcpToolsForRun } from "./agent-bundle-mcp-materialize.js";
-import type { SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
+import type { McpCatalogTool, SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
+import { wrapToolWithBeforeToolCallHook } from "./agent-tools.before-tool-call.js";
 import { runAgentLoop, type AgentEvent, type AgentMessage } from "./runtime/index.js";
 import { isToolResultError } from "./tool-result-error.js";
 import {
@@ -43,13 +49,21 @@ const testUsage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function makeMcpRuntime(result: CallToolResult): SessionMcpRuntime {
+type McpCallFixtureOptions = {
+  inputSchema?: McpCatalogTool["inputSchema"];
+  onCall?: (input: unknown) => void;
+};
+
+function makeMcpRuntime(
+  result: CallToolResult,
+  options?: McpCallFixtureOptions,
+): SessionMcpRuntime {
   const tool = {
     serverName: "searchServer",
     safeServerName: "searchServer",
     toolName: "query",
     description: "Query the search backend",
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: options?.inputSchema ?? { type: "object", properties: {} },
     fallbackDescription: "Query the search backend",
   };
   const catalog = {
@@ -74,7 +88,10 @@ function makeMcpRuntime(result: CallToolResult): SessionMcpRuntime {
     markUsed: () => {},
     getCatalog: async () => catalog,
     peekCatalog: () => catalog,
-    callTool: async () => result,
+    callTool: async (_server, _tool, input) => {
+      options?.onCall?.(input);
+      return result;
+    },
     dispose: async () => {},
   };
 }
@@ -94,9 +111,9 @@ function createDeferredCall(target: AnyAgentTool) {
   return createToolSearchControl(target, TOOL_CALL_RAW_TOOL_NAME, "tools");
 }
 
-async function createDeferredMcpCall(result: CallToolResult) {
+async function createDeferredMcpCall(result: CallToolResult, options?: McpCallFixtureOptions) {
   const materialized = await materializeBundleMcpToolsForRun({
-    runtime: makeMcpRuntime(result),
+    runtime: makeMcpRuntime(result, options),
   });
   const target = expectDefined(materialized.tools[0], "materialized MCP tool");
   return { callTool: createDeferredCall(target), target };
@@ -116,6 +133,102 @@ function assistantMessage(content: AssistantMessage["content"]): AssistantMessag
 }
 
 describe("Tool Search MCP failures", () => {
+  it.each(["wrapped", "unwrapped"] as const)(
+    "validates a %s deferred MCP call before the server and returns the schema as external data",
+    async (binding) => {
+      const calls: unknown[] = [];
+      const inputSchema = {
+        type: "object",
+        properties: { text: { type: "string" }, limit: { type: "integer" } },
+        required: ["text"],
+        additionalProperties: false,
+      };
+      const { target } = await createDeferredMcpCall(
+        { content: [{ type: "text", text: "3 hits" }] },
+        { inputSchema, onCall: (input) => calls.push(input) },
+      );
+      const callTool = createDeferredCall(
+        binding === "wrapped" ? wrapToolWithBeforeToolCallHook(target) : target,
+      );
+
+      await expect(
+        callTool.execute("invalid", { id: target.name, args: { text: "x", limit: "3" } }),
+      ).rejects.toMatchObject({
+        message: expect.stringMatching(/EXTERNAL_UNTRUSTED_CONTENT[\s\S]*"required":\["text"\]/u),
+      });
+      expect(calls).toEqual([]);
+
+      await callTool.execute("valid", { id: target.name, args: { text: "x", limit: 3 } });
+      expect(calls).toEqual([{ text: "x", limit: 3 }]);
+    },
+  );
+
+  it("validates the MCP arguments that remain after the policy hook", async () => {
+    const calls: unknown[] = [];
+    const inputSchema = {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+    };
+    const { target } = await createDeferredMcpCall(
+      { content: [{ type: "text", text: "ok" }] },
+      { inputSchema, onCall: (input) => calls.push(input) },
+    );
+    const callTool = createDeferredCall(wrapToolWithBeforeToolCallHook(target));
+    let hookParams: Record<string, unknown> = { text: "from hook" };
+    initializeGlobalHookRunner(
+      createMockPluginRegistry([
+        { hookName: "before_tool_call", handler: () => ({ params: hookParams }) },
+      ]),
+    );
+
+    try {
+      await callTool.execute("repaired", { id: target.name, args: { text: 3 } });
+      expect(calls).toEqual([{ text: "from hook" }]);
+
+      hookParams = { text: 3 };
+      await expect(
+        callTool.execute("invalidated", { id: target.name, args: { text: "original" } }),
+      ).rejects.toThrow("Invalid arguments for tool");
+      expect(calls).toEqual([{ text: "from hook" }]);
+    } finally {
+      resetGlobalHookRunner();
+    }
+  });
+
+  it("returns a compact recovery hint for a wide MCP input schema", async () => {
+    const inputSchema = {
+      type: "object",
+      properties: { text: { type: "string", description: "large-schema-marker".repeat(600) } },
+      required: ["text"],
+    };
+    const { target } = await createDeferredMcpCall({ content: [] }, { inputSchema });
+    const callTool = createDeferredCall(wrapToolWithBeforeToolCallHook(target));
+
+    const error = await callTool
+      .execute("invalid-wide", { id: target.name, args: {} })
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("tool_describe");
+    expect((error as Error).message).not.toContain("large-schema-marker");
+  });
+
+  it("lets the MCP server validate input when the local schema cannot compile", async () => {
+    const calls: unknown[] = [];
+    const inputSchema = {
+      type: "object",
+      properties: { text: { type: "string", pattern: "[" } },
+    };
+    const { target } = await createDeferredMcpCall(
+      { content: [{ type: "text", text: "server validated" }] },
+      { inputSchema, onCall: (input) => calls.push(input) },
+    );
+    const callTool = createDeferredCall(wrapToolWithBeforeToolCallHook(target));
+
+    await callTool.execute("unsupported-schema", { id: target.name, args: { text: "x" } });
+    expect(calls).toEqual([{ text: "x" }]);
+  });
+
   it("keeps a materialized MCP failure failed through structured tool_call", async () => {
     const { callTool, target } = await createDeferredMcpCall({
       content: [{ type: "text", text: "Backend request failed" }],

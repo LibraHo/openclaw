@@ -264,6 +264,8 @@ export function prepareToolSearchDispatcherArguments(args: unknown): unknown {
   return { ...outerRest, ...nestedInput, id: selectorValue };
 }
 
+const MAX_MCP_INPUT_ERROR_SCHEMA_BYTES = 8_192;
+
 type CatalogSchemaName = "inputSchema" | "outputSchema";
 type CatalogSchemaValidation = ReturnType<
   typeof import("../plugins/schema-validator.js").validateJsonSchemaValue
@@ -339,7 +341,8 @@ async function validateCatalogSchemaValue(
   value: unknown,
 ): Promise<CatalogSchemaValidation | undefined> {
   const schema = schemaName === "inputSchema" ? entry.parameters : entry.outputSchema;
-  if (entry.source !== "openclaw" || !schema) {
+  const mcpInput = entry.source === "mcp" && schemaName === "inputSchema";
+  if ((!mcpInput && entry.source !== "openclaw") || !schema) {
     return undefined;
   }
   try {
@@ -351,6 +354,10 @@ async function validateCatalogSchemaValue(
       value,
     });
   } catch (error) {
+    if (mcpInput) {
+      // The server still owns validation when its schema is unsupported locally.
+      return undefined;
+    }
     throw new Error(`Tool "${entry.id}" has an invalid ${schemaName}.`, { cause: error });
   }
 }
@@ -382,7 +389,18 @@ function formatCatalogInputError(
   ).slice(0, 3);
   const details = errors.map((error) => error.text).join("; ");
   const hint = suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : "";
-  return `Invalid arguments for tool "${entry.id}": ${details}.${hint}`;
+  const message = `Invalid arguments for tool "${entry.id}"`;
+  if (entry.source !== "mcp") {
+    return `${message}: ${details}.${hint}`;
+  }
+  const schemaText = schema && JSON.stringify(schema);
+  const includeSchema =
+    schemaText && Buffer.byteLength(schemaText) <= MAX_MCP_INPUT_ERROR_SCHEMA_BYTES;
+  const recovery = includeSchema
+    ? `Input schema: ${schemaText}\n${details}.${hint}`
+    : `${details}.${hint}`;
+  const nextStep = includeSchema ? "" : " Use tool_describe to read the full input schema.";
+  return `${message}.${nextStep}\n${renderToolSearchControlText(recovery, true).text}`;
 }
 
 async function assertCatalogInputMatchesSchema(
@@ -626,7 +644,8 @@ export class ToolSearchRuntime {
       await assertCatalogOutputMatchesSchema(entry, snapshot);
       return snapshot;
     };
-    const validateInput = this.options.validateInput && entry.source === "openclaw";
+    const validateInput =
+      this.options.validateInput && (entry.source === "openclaw" || entry.source === "mcp");
     const executionTool = prepareToolSearchCatalogExecutionTool(entry, this.options);
     const runExecution = async () => {
       const parentToolCallId = options?.parentToolCallId ?? toolCallId;
