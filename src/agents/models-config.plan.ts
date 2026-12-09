@@ -15,6 +15,7 @@ import {
   createConfiguredProviderCatalogModelIdNormalizer,
   type ModelManifestNormalizationContext,
 } from "./model-ref-shared.js";
+import { findCatalogProviderValidationError } from "./models-config.catalog-validation.js";
 import {
   mergeProviders,
   mergeWithExistingProviderSecrets,
@@ -78,20 +79,10 @@ type ResolveImplicitProvidersForModelsJson = (params: {
  * Planned models.json result. When present, pluginCatalogWrites is the complete
  * replacement set; omission means the plan is non-authoritative for plugin catalogs.
  */
-type ModelsJsonPlan =
-  | {
-      action: "skip";
-      pluginCatalogWrites?: Record<string, string>;
-    }
-  | {
-      action: "noop";
-      pluginCatalogWrites?: Record<string, string>;
-    }
-  | {
-      action: "write";
-      contents: string;
-      pluginCatalogWrites?: Record<string, string>;
-    };
+type ModelsJsonPlan = {
+  pluginCatalogWrites?: Record<string, string>;
+  skippedProviderErrors?: readonly string[];
+} & ({ action: "skip" | "noop" } | { action: "write"; contents: string });
 
 function splitProvidersByPluginOwner(params: {
   providers: Record<string, ProviderConfig>;
@@ -344,6 +335,19 @@ async function planOpenClawModelsJsonWithDeps(
     providers: finalProviders,
     pluginMetadataSnapshot: context.pluginMetadataSnapshot,
   });
+  // Generated entries already replaced their same-key file rows during merge.
+  // Entries authored only in the file keep the existing retention policy.
+  const skippedProviderErrors: string[] = [];
+  for (const providerId of Object.keys(normalizedProviders)) {
+    const provider = splitProviders.rootProviders[providerId];
+    if (provider) {
+      const error = findCatalogProviderValidationError(providerId, provider);
+      if (error) {
+        skippedProviderErrors.push(error);
+        delete splitProviders.rootProviders[providerId];
+      }
+    }
+  }
   const pluginCatalogWrites = buildPluginCatalogWrites(splitProviders.pluginProviders);
   const nextContents = `${JSON.stringify(
     {
@@ -353,15 +357,15 @@ async function planOpenClawModelsJsonWithDeps(
     2,
   )}\n`;
 
+  const plannedCatalogs = {
+    pluginCatalogWrites,
+    ...(skippedProviderErrors.length > 0 ? { skippedProviderErrors } : {}),
+  };
   if (params.existingRaw === nextContents && Object.keys(pluginCatalogWrites).length === 0) {
-    return { action: "noop", pluginCatalogWrites };
+    return { action: "noop", ...plannedCatalogs };
   }
 
-  return {
-    action: "write",
-    contents: nextContents,
-    pluginCatalogWrites,
-  };
+  return { action: "write", contents: nextContents, ...plannedCatalogs };
 }
 
 /** Plans root and plugin-owned model catalog writes for the current runtime. */

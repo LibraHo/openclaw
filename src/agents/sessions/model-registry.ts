@@ -22,6 +22,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getAgentDir } from "../config.js";
 import { parseModelCatalogJson } from "../model-catalog-json.js";
 import { resolveModelPluginMetadataSnapshot } from "../model-discovery-context.js";
+import { findCatalogProviderValidationError } from "../models-config.catalog-validation.js";
 import {
   filterGeneratedPluginModelCatalogProviders,
   isGeneratedPluginModelCatalog,
@@ -616,38 +617,9 @@ export class ModelRegistry {
 
   private validateConfig(config: ModelsConfig): void {
     for (const [providerName, providerConfig] of Object.entries(config.providers)) {
-      const hasProviderApi = Boolean(providerConfig.api);
-      const models = providerConfig.models ?? [];
-
-      if (models.length === 0) {
-        continue;
-      }
-
-      // Provider-owned/custom catalogs must be self-contained.
-      if (!providerConfig.baseUrl) {
-        throw new Error(
-          `Provider ${providerName}: "baseUrl" is required when defining custom models.`,
-        );
-      }
-      for (const modelDef of models) {
-        const hasModelApi = Boolean(modelDef.api);
-
-        if (!hasProviderApi && !hasModelApi) {
-          throw new Error(
-            `Provider ${providerName}, model ${modelDef.id}: no "api" specified. Set at provider or model level.`,
-          );
-        }
-
-        if (!modelDef.id) {
-          throw new Error(`Provider ${providerName}: model missing "id"`);
-        }
-        // Validate contextWindow/maxTokens only if provided (they have defaults)
-        if (modelDef.contextWindow !== undefined && modelDef.contextWindow <= 0) {
-          throw new Error(`Provider ${providerName}, model ${modelDef.id}: invalid contextWindow`);
-        }
-        if (modelDef.maxTokens !== undefined && modelDef.maxTokens <= 0) {
-          throw new Error(`Provider ${providerName}, model ${modelDef.id}: invalid maxTokens`);
-        }
+      const error = findCatalogProviderValidationError(providerName, providerConfig);
+      if (error) {
+        throw new Error(error);
       }
     }
   }

@@ -17,6 +17,7 @@ import {
 import { createConfigRuntimeEnv } from "../config/env-vars.js";
 import { hashRuntimeConfigValue } from "../config/runtime-snapshot.js";
 import { privateFileStore } from "../infra/private-file-store.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveInstalledManifestRegistryIndexFingerprint } from "../plugins/manifest-registry-installed.js";
 import {
   resolvePluginMetadataSnapshot,
@@ -47,6 +48,8 @@ import {
   resolvePluginModelCatalogOwnerPluginId,
   type PersistedPluginModelCatalog,
 } from "./plugin-model-catalog.js";
+
+const log = createSubsystemLogger("agents/models-config");
 
 type PreparedOpenClawModelsJsonSource = ModelsJsonReadyResult & {
   fingerprint: string;
@@ -379,34 +382,26 @@ async function prepareOpenClawModelsJsonSource(
       existingParsed: existingParsedForMerge,
     });
 
-    if (plan.action === "skip") {
-      const wrotePluginCatalog = writePluginCatalogsForModelsJson({
-        agentDir,
-        pluginCatalogWrites: plan.pluginCatalogWrites,
-      });
-      return { fingerprint, result: { agentDir, wrote: wrotePluginCatalog } };
-    }
-
-    if (plan.action === "noop") {
-      const wrotePluginCatalog = writePluginCatalogsForModelsJson({
-        agentDir,
-        pluginCatalogWrites: plan.pluginCatalogWrites,
-      });
+    const wroteRoot = plan.action === "write" && existingModelsFile.raw !== plan.contents;
+    if (plan.action === "write") {
+      await fs.mkdir(agentDir, { recursive: true, mode: 0o700 });
+      if (wroteRoot) {
+        await writeModelsFileAtomicForModelsJson(targetPath, plan.contents);
+      }
       await ensureModelsFileModeForModelsJson(targetPath);
-      return { fingerprint, result: { agentDir, wrote: wrotePluginCatalog } };
     }
-
-    await fs.mkdir(agentDir, { recursive: true, mode: 0o700 });
-    const existingRoot = existingModelsFile.raw;
-    const wroteRoot = existingRoot !== plan.contents;
-    if (wroteRoot) {
-      await writeModelsFileAtomicForModelsJson(targetPath, plan.contents);
-    }
-    await ensureModelsFileModeForModelsJson(targetPath);
     const wrotePluginCatalog = writePluginCatalogsForModelsJson({
       agentDir,
       pluginCatalogWrites: plan.pluginCatalogWrites,
     });
+    if (plan.action === "noop") {
+      await ensureModelsFileModeForModelsJson(targetPath);
+    }
+    if (wroteRoot || wrotePluginCatalog) {
+      for (const reason of plan.skippedProviderErrors ?? []) {
+        log.warn(`Model catalog omits a provider the model registry cannot load: ${reason}`);
+      }
+    }
     return { fingerprint, result: { agentDir, wrote: wroteRoot || wrotePluginCatalog } };
   });
   MODELS_JSON_STATE.readyCache.set(cacheKey, pending);

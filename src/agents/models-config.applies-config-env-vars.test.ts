@@ -475,6 +475,65 @@ describe("models-config", () => {
     expect(unauthenticatedProviderParsed.providers?.["auth-only"]).toBeDefined();
   });
 
+  it.each(["api", "maxTokens"] as const)(
+    "keeps valid models loadable when a configured provider has invalid %s",
+    async (field) => {
+      const { api, ...provider } = createImplicitOpenAiProvider({ apiKey: "CUSTOM_API_KEY" });
+      const model = provider.models[0]!;
+      const valid = { ...provider, models: [{ ...model, api }] };
+      const invalid =
+        field === "api" ? provider : { ...provider, api, models: [{ ...model, maxTokens: 0 }] };
+      const existingParsed = { providers: { LEGACY: valid, manual: valid } };
+      const plan = await planOpenClawModelsJsonWithDeps(
+        {
+          cfg: { models: { providers: { valid, legacy: invalid } } },
+          agentDir: "/tmp/openclaw-models-config-env-vars-test",
+          env: {},
+          existingRaw: JSON.stringify(existingParsed),
+          existingParsed,
+        },
+        { resolveImplicitProviders: async () => ({}) },
+      );
+
+      if (plan.action !== "write") {
+        throw new Error("Expected models.json write plan");
+      }
+      const [{ AuthStorage }, { ModelRegistry }] = await Promise.all([
+        import("./sessions/auth-storage.js"),
+        import("./sessions/model-registry.js"),
+      ]);
+      const registry = ModelRegistry.create(AuthStorage.inMemory(), "models.json", {
+        includePluginCatalogs: false,
+        modelsJsonContents: plan.contents,
+      });
+      expect(registry.getError()).toBeUndefined();
+      expect(registry.find("valid", "gpt-5.5")).toBeDefined();
+      expect(registry.find("manual", "gpt-5.5")).toBeDefined();
+      expect(JSON.parse(plan.contents)).not.toHaveProperty("providers.legacy");
+    },
+  );
+
+  it("preserves model providers authored only in models.json", async () => {
+    const valid = createImplicitOpenAiProvider({ apiKey: "CUSTOM_API_KEY" });
+    const { api: _api, ...manual } = valid;
+    const existingParsed = { providers: { manual } };
+    const plan = await planOpenClawModelsJsonWithDeps(
+      {
+        cfg: { models: { providers: { valid } } },
+        agentDir: "/tmp/openclaw-models-config-env-vars-test",
+        env: {},
+        existingRaw: JSON.stringify(existingParsed),
+        existingParsed,
+      },
+      { resolveImplicitProviders: async () => ({}) },
+    );
+
+    if (plan.action !== "write") {
+      throw new Error("Expected models.json write plan");
+    }
+    expect(JSON.parse(plan.contents)).toHaveProperty("providers.manual", manual);
+  });
+
   it("treats empty replace-mode provider sets as authoritative", async () => {
     const plan = await planOpenClawModelsJsonWithDeps(
       {
