@@ -20,6 +20,7 @@ import {
 } from "../test-utils/openclaw-test-state.js";
 import type { DiscoverAuthStorageOptions } from "./agent-auth-discovery.js";
 import { withPreparedModelRuntimePluginGenerationScope } from "./prepared-model-runtime-generation-scope.js";
+import { PreparedModelRuntimePublicationSupersededError } from "./prepared-model-runtime.errors.js";
 import {
   acquireAgentRunPreparedModelRuntime,
   getPreparedModelRuntimeSnapshot,
@@ -27,6 +28,8 @@ import {
   registerPreparedModelRuntimePublicationListener,
   refreshPreparedModelRuntimeSnapshots,
 } from "./prepared-model-runtime.js";
+import type { PreparedModelRuntimeSnapshot } from "./prepared-model-runtime.types.js";
+import { PreparedReplyDispatchPublicationOwner } from "./prepared-reply-dispatch-runtime.js";
 
 const mocks = getPreparedModelRuntimeMocks();
 let state: OpenClawTestState;
@@ -42,6 +45,70 @@ describe("prepared reply dispatch runtime", () => {
       loadPublishedGatewayReplyDispatchRuntime({ agentId: "default" }),
     ).resolves.toBeUndefined();
     expect(mocks.loadAgentRuntimePluginRegistryHandle).not.toHaveBeenCalled();
+  });
+
+  it("reads the completed catalog of the captured generation without refreshing it", async () => {
+    const config = {};
+    const agentDir = state.agentDir("default");
+    const workspaceDir = state.workspaceDir;
+    const catalogOwner = { agentId: "default", workspaceDir };
+    const metadataSnapshot = createPluginMetadataSnapshot({
+      config,
+      manifestRegistry: { plugins: [], diagnostics: [] },
+    });
+    const inboundPluginRegistry = createEmptyPluginRegistry();
+    const modelCatalog = { entries: [], routeVariants: [] };
+    const native = { provider: "openai", id: "native-fixture", name: "Native fixture" };
+    const full = { entries: [native], routeVariants: [native] };
+    const readFullModelCatalog = vi
+      .fn<NonNullable<PreparedModelRuntimeSnapshot["readFullModelCatalog"]>>()
+      .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce(full)
+      .mockImplementationOnce(() => {
+        throw new PreparedModelRuntimePublicationSupersededError();
+      });
+    const snapshot = {
+      config,
+      catalogOwner,
+      agentDir,
+      workspaceDir,
+      authStore: { version: 1, profiles: {} },
+      authModes: {},
+      metadataSnapshot,
+      modelCatalog,
+      readFullModelCatalog,
+    } as PreparedModelRuntimeSnapshot;
+    const publication = new PreparedReplyDispatchPublicationOwner({
+      isGatewayLifecycleActive: () => true,
+      getPendingOwnerPublication: () => undefined,
+      getPendingReplacement: () => undefined,
+    });
+    publication.rebuild([
+      {
+        input: { agentId: "default", agentDir, workspaceDir, config },
+        catalogOwner,
+        environmentFingerprint: "",
+        catalogMode: "static",
+        provenance: "configured",
+        generation: 1,
+        needsRefresh: false,
+        catalogStale: false,
+        snapshot,
+        pluginGeneration: {
+          pluginMetadataSnapshot: metadataSnapshot,
+          inboundPluginRegistry,
+          configuredCatalogEntries: [],
+          inlineProviderModels: [],
+        },
+      },
+    ]);
+    const reply = await publication.load({ agentId: "default" });
+
+    expect(reply?.modelCatalog).toBe(modelCatalog);
+    expect(readFullModelCatalog).not.toHaveBeenCalled();
+    expect(reply?.readFullModelCatalog?.()).toBeUndefined();
+    expect(reply?.readFullModelCatalog?.()).toBe(full);
+    expect(reply?.readFullModelCatalog?.()).toBeUndefined();
   });
 
   it("carries newly selected provider auth into a derived generation and its refresh", async () => {

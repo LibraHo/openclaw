@@ -179,6 +179,7 @@ export async function resolveReplyDirectives(params: {
   opts?: GetReplyOptions;
   skillFilter?: string[];
   preparedModelCatalog?: ModelCatalogSnapshot;
+  readFullModelCatalog?: () => ModelCatalogSnapshot | undefined;
 }): Promise<ReplyDirectiveResult> {
   const {
     ctx,
@@ -459,6 +460,14 @@ export async function resolveReplyDirectives(params: {
         aliasIndex: params.aliasIndex,
       }));
 
+  const isModelInfoDirective =
+    directives.hasModelDirective &&
+    directives.modelDirectiveSource !== "alias" &&
+    ["status", "list"].includes(
+      normalizeLowercaseStringOrEmpty(normalizeOptionalString(directives.rawModelDirective)),
+    );
+  const effectiveModelDirective = isModelInfoDirective ? undefined : directives.rawModelDirective;
+
   let modelState: Awaited<ReturnType<typeof createModelSelectionState>>;
   try {
     modelState = useFastModelSelection
@@ -493,7 +502,9 @@ export async function resolveReplyDirectives(params: {
           skipStoredModelOverride,
           hasResolvedHeartbeatModelOverride,
           isHeartbeat: opts?.isHeartbeat === true,
-          preparedModelCatalog: params.preparedModelCatalog,
+          preparedModelCatalog: normalizeOptionalString(effectiveModelDirective)
+            ? (params.readFullModelCatalog?.() ?? params.preparedModelCatalog)
+            : params.preparedModelCatalog,
         });
   } catch (error) {
     if (error instanceof ModelSelectionLockedError) {
@@ -522,13 +533,6 @@ export async function resolveReplyDirectives(params: {
   const initialModelLabel = `${provider}/${model}`;
   const formatModelSwitchEvent = (label: string, alias?: string) =>
     alias ? `Model switched to ${alias} (${label}).` : `Model switched to ${label}.`;
-  const isModelInfoDirective =
-    directives.hasModelDirective &&
-    directives.modelDirectiveSource !== "alias" &&
-    ["status", "list"].includes(
-      normalizeLowercaseStringOrEmpty(normalizeOptionalString(directives.rawModelDirective)),
-    );
-  const effectiveModelDirective = isModelInfoDirective ? undefined : directives.rawModelDirective;
 
   const inlineStatusRequested = hasInlineStatus && canInterpretMessageDirectives;
 

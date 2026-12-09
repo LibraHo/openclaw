@@ -86,6 +86,8 @@ async function resolveHelloWithModelDefaults(params: {
   sessionCtx?: Partial<TemplateContext>;
   opts?: Parameters<typeof resolveReplyDirectives>[0]["opts"];
   modelError?: unknown;
+  preparedModelCatalog?: Parameters<typeof resolveReplyDirectives>[0]["preparedModelCatalog"];
+  readFullModelCatalog?: () => Parameters<typeof resolveReplyDirectives>[0]["preparedModelCatalog"];
 }) {
   const resolveDefaultThinkingLevel = vi.fn(
     async (selection?: { model?: string }) =>
@@ -152,6 +154,8 @@ async function resolveHelloWithModelDefaults(params: {
     typing,
     opts: params.opts,
     skillFilter: undefined,
+    preparedModelCatalog: params.preparedModelCatalog,
+    readFullModelCatalog: params.readFullModelCatalog,
   });
 
   return { result, resolveDefaultThinkingLevel, resolveDefaultReasoningLevel, typing };
@@ -389,6 +393,34 @@ describe("resolveReplyDirectives", () => {
       });
     },
   );
+
+  it.each([
+    ["/model native-fixt", true],
+    ["/model", false],
+    ["/model status", false],
+    ["/model list", false],
+    ["hello", false],
+  ] as const)("uses the completed catalog only for model switches: %s", async (body, useFull) => {
+    mocks.shouldHandleTextCommands.mockReturnValue(true);
+    const preparedModelCatalog = { entries: [], routeVariants: [] };
+    const native = { provider: "openai", id: "native-fixture", name: "Native fixture" };
+    const full = { entries: [native], routeVariants: [native] };
+    const readFullModelCatalog = vi.fn(() => full);
+
+    await resolveHelloWithModelDefaults({
+      body,
+      commandAuthorized: true,
+      defaultThinking: "off",
+      defaultReasoning: "on",
+      preparedModelCatalog,
+      readFullModelCatalog,
+    });
+
+    expect(readFullModelCatalog).toHaveBeenCalledTimes(useFull ? 1 : 0);
+    expect(mockCallInput(mocks.createModelSelectionState).preparedModelCatalog).toBe(
+      useFull ? full : preparedModelCatalog,
+    );
+  });
 
   it("preserves explicitly suppressed command-shaped text for the model", async () => {
     const body = "/model openai/gpt-5.5";

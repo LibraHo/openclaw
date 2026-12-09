@@ -1,7 +1,10 @@
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { createAbortError, racePromiseWithAbortSignal } from "../infra/abort-signal.js";
 import { resolvePublishedModelCatalogOwner } from "./prepared-model-catalog-owner.js";
-import { PreparedModelRuntimeOwnerNotPublishedError } from "./prepared-model-runtime.errors.js";
+import {
+  PreparedModelRuntimeOwnerNotPublishedError,
+  PreparedModelRuntimePublicationSupersededError,
+} from "./prepared-model-runtime.errors.js";
 import type {
   PreparedModelRuntimeOwner,
   PreparedReplyDispatchRuntime,
@@ -33,6 +36,17 @@ function createReplyDispatchRuntime(
     workspaceDir: owner.workspaceDir,
     config: owner.config,
     modelCatalog: owner.modelCatalog,
+    readFullModelCatalog: () => {
+      try {
+        return snapshot.readFullModelCatalog?.();
+      } catch (error) {
+        if (!(error instanceof PreparedModelRuntimePublicationSupersededError)) {
+          throw error;
+        }
+        // A retired catalog cannot update a reply that already holds the static turn facts.
+        return undefined;
+      }
+    },
     inboundPluginRegistry,
     pluginGeneration,
   });

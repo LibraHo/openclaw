@@ -1035,6 +1035,7 @@ export async function getReplyFromConfig(
       opts: withExtractedFileImages(resolvedOpts, extractedFileImages),
       skillFilter: mergedSkillFilter,
       preparedModelCatalog,
+      readFullModelCatalog: preparedReplyDispatchRuntime?.readFullModelCatalog,
     }),
   );
   if (directiveResult.kind === "reply") {
