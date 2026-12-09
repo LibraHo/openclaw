@@ -484,13 +484,15 @@ async function runEmbeddedAgentInternal(
         };
         const runWithPreparedRuntime = () =>
           withPluginRuntimeGenerationScope(preparedModelRuntime, runPrepared);
-        return params.pluginGeneration
-          ? await withPreparedModelRuntimePluginGenerationScope(
-              preparedModelRuntimeLease.pluginGeneration,
-              runWithPreparedRuntime,
-              () => (preparedLeaseActive ? preparedModelRuntimeOwnerSnapshot : undefined),
-            )
-          : await runWithPreparedRuntime();
+        if (!params.pluginGeneration && params.preparedModelRuntimeMode === "isolated-read-only") {
+          return await runWithPreparedRuntime();
+        }
+        // Detached queue work has no predecessor scope. Nested work borrows this turn's lease.
+        return await withPreparedModelRuntimePluginGenerationScope(
+          preparedModelRuntimeLease.pluginGeneration,
+          runWithPreparedRuntime,
+          () => (preparedLeaseActive ? preparedModelRuntimeOwnerSnapshot : undefined),
+        );
       } finally {
         preparedLeaseActive = false;
         preparedModelRuntimeLease.release();

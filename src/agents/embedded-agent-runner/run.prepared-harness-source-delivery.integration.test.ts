@@ -38,6 +38,7 @@ import type { AgentHarnessHostCapabilities } from "../harness/host-capability-ty
 import { registerAgentHarness } from "../harness/registry.js";
 import {
   getPreparedModelRuntimeBorrowedSnapshot,
+  getPreparedModelRuntimePluginGeneration,
   withPreparedModelRuntimePluginGenerationScope,
 } from "../prepared-model-runtime-generation-scope.js";
 import type { PreparedModelRuntimePluginGeneration } from "../prepared-model-runtime.types.js";
@@ -759,6 +760,62 @@ describe("prepared harness source delivery", () => {
     expect(publishedMetadataAtAcquire).toBe(replacementMetadataSnapshot);
     expect(servedMetadataSnapshot).toBe(admittedGeneration.pluginMetadataSnapshot);
     expect(result.payloads).toEqual([{ text: "ok" }]);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("binds its admitted generation for a detached run", async () => {
+    const { runEmbeddedAgent } = await loadSourceDeliveryHarness();
+    const config = {};
+    const baseLease = await mockedAcquireAgentRunPreparedModelRuntime({
+      config,
+      agentId: "main",
+      agentDir: state.agentDir(),
+      workspaceDir: state.workspaceDir,
+    });
+    const generation: PreparedModelRuntimePluginGeneration = {
+      configuredCatalogEntries: [],
+      inlineProviderModels: [],
+      pluginMetadataSnapshot: {
+        ...baseLease.snapshot.metadataSnapshot,
+        workspaceDir: state.workspaceDir,
+      },
+      pluginRegistry: createEmptyPluginRegistry(),
+    };
+    const release = vi.fn();
+    const snapshot = {
+      ...baseLease.snapshot,
+      pluginRegistry: generation.pluginRegistry,
+      metadataSnapshot: generation.pluginMetadataSnapshot,
+    };
+    mockedAcquireAgentRunPreparedModelRuntime.mockClear();
+    mockedAcquireAgentRunPreparedModelRuntime.mockResolvedValueOnce({
+      snapshot,
+      pluginGeneration: generation,
+      release,
+    } as typeof baseLease);
+    let attemptGeneration: PreparedModelRuntimePluginGeneration | undefined;
+    let borrowed: ReturnType<typeof getPreparedModelRuntimeBorrowedSnapshot>;
+    mockedBuildEmbeddedRunPayloads.mockReturnValue([{ text: "ok" }]);
+    mockedRunEmbeddedAttempt.mockImplementationOnce(async () => {
+      attemptGeneration = getPreparedModelRuntimePluginGeneration();
+      borrowed = getPreparedModelRuntimeBorrowedSnapshot(generation);
+      return makeAttemptResult({ assistantTexts: ["ok"] });
+    });
+    useOpenAIPlatformAuthFixture();
+
+    const result = await runEmbeddedAgent({
+      ...createOverflowRunParams(state),
+      provider: "openai",
+      model: "gpt-5.4",
+      runId: "detached-admitted-generation",
+      config,
+      sessionKey: undefined,
+    });
+
+    expect(result.payloads).toEqual([{ text: "ok" }]);
+    expect(attemptGeneration).toBe(generation);
+    expect(borrowed).toBe(snapshot);
+    expect(getPreparedModelRuntimeBorrowedSnapshot(generation)).toBeUndefined();
     expect(release).toHaveBeenCalledOnce();
   });
 
