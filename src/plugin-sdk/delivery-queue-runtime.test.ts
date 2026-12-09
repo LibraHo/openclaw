@@ -4,7 +4,9 @@
 import { expectDefined } from "@openclaw/normalization-core";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  GatewayDrainingError,
   getActiveGatewayRootWorkCount,
+  markGatewayRestartDraining,
   resetGatewayWorkAdmission,
   tryBeginGatewaySuspendAdmission,
 } from "../process/gateway-work-admission.js";
@@ -54,6 +56,24 @@ beforeEach(() => {
 afterEach(resetGatewayWorkAdmission);
 
 describe("plugin-sdk delivery queue drainPendingDeliveries", () => {
+  it("leaves unclaimed deliveries for startup recovery when the gateway is draining", async () => {
+    markGatewayRestartDraining();
+
+    await expect(
+      drainPendingDeliveries({
+        drainKey: "demo:test",
+        logLabel: "Demo reconnect drain",
+        cfg: {},
+        log,
+        selectEntry: () => ({ match: false }),
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(mocks.deliverRuntimeModuleLoads).toBe(0);
+    expect(mocks.coreDrainPendingDeliveries).not.toHaveBeenCalled();
+    expect(getActiveGatewayRootWorkCount()).toBe(0);
+  });
+
   it("defers lazy runtime resolution and core draining while suspension is prepared", async () => {
     const suspension = tryBeginGatewaySuspendAdmission(() => {});
     expect(suspension?.commit()).toBe(true);
@@ -128,6 +148,27 @@ describe("plugin-sdk delivery queue drainPendingDeliveries", () => {
         selectEntry: () => ({ match: false }),
       }),
     ).rejects.toThrow("drain failed");
+
+    expect(getActiveGatewayRootWorkCount()).toBe(0);
+  });
+
+  it("propagates a drain error after work was admitted", async () => {
+    const error = new GatewayDrainingError();
+    mocks.coreDrainPendingDeliveries.mockImplementationOnce(async () => {
+      markGatewayRestartDraining();
+      throw error;
+    });
+
+    await expect(
+      drainPendingDeliveries({
+        drainKey: "demo:test",
+        logLabel: "Demo reconnect drain",
+        cfg: {},
+        log,
+        deliver: vi.fn(async () => []),
+        selectEntry: () => ({ match: false }),
+      }),
+    ).rejects.toBe(error);
 
     expect(getActiveGatewayRootWorkCount()).toBe(0);
   });
