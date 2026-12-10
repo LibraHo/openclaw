@@ -1,10 +1,11 @@
 {
-  "customRelease": "2026.8.35-I",
+  "customRelease": "2026.8.35-I1",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-H",
-  "previousSourceCommit": "e286880fa92b2a854c427987ee2c00ea31193010",
-  "deployment": "I candidate",
+  "previousRelease": "2026.8.35-I",
+  "previousSourceCommit": "57d143125963c0820493199fe01a54f5eaed6f94",
+  "deployment": "I1 candidate",
+  "managedCodexAppServer": "0.170.0",
   "iBackports": {
     "213619": "Reject inherited non-Telegram message IDs as implicit reply targets.",
     "213884": "Read rich-text selections when users quote rich Telegram messages.",
