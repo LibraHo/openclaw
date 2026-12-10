@@ -1,10 +1,16 @@
 {
-  "customRelease": "2026.8.35-H",
+  "customRelease": "2026.8.35-I",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-G",
-  "previousSourceCommit": "1fd19a6dd1901287c0dec9f234d0fdabe40018fb",
-  "deployment": "H candidate",
+  "previousRelease": "2026.8.35-H",
+  "previousSourceCommit": "e286880fa92b2a854c427987ee2c00ea31193010",
+  "deployment": "I candidate",
+  "iBackports": {
+    "213619": "Reject inherited non-Telegram message IDs as implicit reply targets.",
+    "213884": "Read rich-text selections when users quote rich Telegram messages.",
+    "206009": "Hash valid UTF-8 memory files without decoding their contents.",
+    "213224": "Reserve descendant scans during Linux Codex transport shutdown while the launcher is stopping."
+  },
   "hBackports": {
     "211052": "Leave unclaimed reconnect deliveries for startup recovery when the Gateway is stopping.",
     "206390": "Omit malformed generated providers from the root model catalog and retain valid providers.",

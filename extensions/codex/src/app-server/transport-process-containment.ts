@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import {
   readCodexAppServerProcess,
   readCodexAppServerProcessSnapshot,
@@ -192,6 +193,9 @@ async function quiesceDescendants(
       if (!(await signalSameRoot(root, "SIGSTOP", deadline)) || Date.now() >= deadline) {
         return undefined;
       }
+      if (process.platform === "linux" && !(await waitForLinuxRootQuiescence(root, deadline))) {
+        return undefined;
+      }
       continue;
     }
     const snapshotByPid = new Map(snapshot.map((process) => [process.pid, process]));
@@ -263,6 +267,27 @@ async function quiesceDescendants(
     }
   }
   return undefined;
+}
+
+async function waitForLinuxRootQuiescence(root: PosixProcess, deadline: number): Promise<boolean> {
+  // Poll only the launcher while its stop is pending. Save the remaining tree
+  // scans for discovering and quiescing descendants once the launcher stops.
+  let remainingMs = deadline - Date.now();
+  while (remainingMs > 0) {
+    await delay(Math.min(20, remainingMs));
+    const current = await readCodexAppServerProcess(root.pid, deadline).catch(() => undefined);
+    if (!current || Date.now() >= deadline || !isSameLiveRoot(current, root)) {
+      return false;
+    }
+    if (isQuiescedState(current.state)) {
+      return true;
+    }
+    if (!signalProcess(current.pid, "SIGSTOP")) {
+      return false;
+    }
+    remainingMs = deadline - Date.now();
+  }
+  return false;
 }
 
 function collectDescendants(snapshot: PosixProcess[], rootPids: number[]): PosixProcess[] {

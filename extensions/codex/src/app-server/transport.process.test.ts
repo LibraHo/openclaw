@@ -294,10 +294,7 @@ process.stdin.on("end", () => process.exit(0));
           [stoppedRoot, { ...stoppedSentinel, ppid: 1, pgid: stoppedSentinel.pgid + 1 }],
         ],
         "root-resumed": [
-          runningTree,
-          runningTree,
-          runningTree,
-          runningTree,
+          ...Array.from({ length: process.platform === "linux" ? 34 : 4 }, () => runningTree),
           rootStoppedTree,
           rootStoppedTree,
           stoppedTree,

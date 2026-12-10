@@ -4,6 +4,7 @@ import type {
   ChannelThreadingToolContext,
 } from "openclaw/plugin-sdk/channel-contract";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
+import { readNumberParam } from "openclaw/plugin-sdk/param-readers";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { parseTelegramTarget } from "./targets.js";
 
@@ -27,10 +28,17 @@ export function buildTelegramThreadingToolContext(params: {
 }): ChannelThreadingToolContext {
   void params.cfg;
   void params.accountId;
+  const currentMessageId = params.context.CurrentMessageId;
+  const telegramMessageId = readNumberParam({ replyTo: currentMessageId }, "replyTo", {
+    strict: true,
+    positiveInteger: true,
+  });
 
   return {
     currentChannelId: normalizeOptionalString(params.context.To),
     currentThreadTs: resolveTelegramToolContextThreadId(params.context),
+    // An own property with undefined suppresses the generic fallback for synthetic turn IDs.
+    currentMessageId: telegramMessageId === undefined ? undefined : currentMessageId,
     hasRepliedRef: params.hasRepliedRef,
   };
 }

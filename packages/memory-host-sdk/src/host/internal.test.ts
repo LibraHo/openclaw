@@ -10,6 +10,7 @@ import {
   buildMultimodalChunkForIndexing,
   chunkMarkdown,
   ensureDir,
+  hashText,
   isMemoryPath,
   listMemoryFiles,
   normalizeExtraMemoryPathEntries,
@@ -339,6 +340,22 @@ describe("memory host SDK package internals", () => {
     expect(imageEntry.modality).toBe("image");
     expect(imageEntry.mimeType).toBe("image/png");
     expect(imageEntry.contentText).toBe("Image file: diagram.png");
+  });
+
+  it.each([
+    ["Unicode text", Buffer.from("# \u4e2d\u6587 \u{1f600}\r\n")],
+    ["UTF-8 BOM", Buffer.from([0xef, 0xbb, 0xbf, 0x23, 0x0a])],
+    ["malformed UTF-8", Buffer.from([0xc3, 0x28, 0xff])],
+    ["empty text", Buffer.alloc(0)],
+  ])("preserves the existing Markdown hash for %s", async (_label, contents) => {
+    const tmpDir = getTmpDir();
+    const notePath = path.join(tmpDir, "note.md");
+    fsSync.writeFileSync(notePath, contents);
+
+    await expect(buildFileEntry(notePath, tmpDir)).resolves.toMatchObject({
+      kind: "markdown",
+      hash: hashText(contents.toString("utf-8")),
+    });
   });
 
   it("retries transient markdown reads while building file entries", async () => {

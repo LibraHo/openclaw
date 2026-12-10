@@ -116,13 +116,14 @@ describe("buildTelegramThreadingToolContext", () => {
         context: {
           To: "telegram:-1001:topic:77",
           MessageThreadId: 77,
-          CurrentMessageId: "msg-1",
+          CurrentMessageId: "123",
         },
         hasRepliedRef,
       }),
     ).toEqual({
       currentChannelId: "telegram:-1001:topic:77",
       currentThreadTs: "77",
+      currentMessageId: "123",
       hasRepliedRef,
     });
   });
@@ -143,4 +144,18 @@ describe("buildTelegramThreadingToolContext", () => {
       hasRepliedRef: undefined,
     });
   });
+
+  it.each(["39ea61c6-873b-4529-bfee-b847950ef9ee", 0, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "explicitly suppresses the inherited reply target %s without dropping the topic",
+    (id) => {
+      const context = buildTelegramThreadingToolContext({
+        cfg: {},
+        context: { To: "telegram:-1001:topic:77", CurrentMessageId: id },
+      });
+
+      expect(context.currentThreadTs).toBe("77");
+      expect(Object.hasOwn(context, "currentMessageId")).toBe(true);
+      expect(context.currentMessageId).toBeUndefined();
+    },
+  );
 });

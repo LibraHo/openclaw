@@ -530,24 +530,55 @@ describe("describeReplyTarget", () => {
     expect(result?.body).toBeUndefined();
   });
 
-  it("falls back to reply text when quote text is binary", () => {
-    const result = describeReplyTarget({
-      message_id: 2,
-      date: 1000,
-      chat: { id: 1, type: "private" },
-      quote: {
-        text: "\x00\x01\x02binary quote",
-      },
-      reply_to_message: {
-        message_id: 1,
-        date: 900,
+  it("extracts the selected inline fragments from a rich message quote", () => {
+    const result = describeReplyTarget(
+      asMalformedTelegramMessage({
+        message_id: 2,
+        date: 1000,
         chat: { id: 1, type: "private" },
-        text: "Original message",
-        from: { id: 42, first_name: "Alice", is_bot: false },
-      },
-    } as TelegramMessage);
-    expect(result?.body).toBe("Original message");
-    expect(result?.kind).toBe("reply");
+        quote: {
+          text: "",
+          position: 7,
+          rich_texts: [[{ type: "bold", text: "Selected" }, " words"], "Next line"],
+        },
+        reply_to_message: {
+          message_id: 1,
+          date: 900,
+          chat: { id: 1, type: "private" },
+          text: "Original message",
+        },
+      }),
+    );
+    expect(result).toMatchObject({
+      id: "1",
+      kind: "quote",
+      body: "Selected words\nNext line",
+      quoteText: "Selected words\nNext line",
+      quotePosition: 7,
+    });
+  });
+
+  it.each([
+    ["plain", { text: "\x00\x01\x02binary quote" }],
+    ["rich", { text: "", rich_texts: [{ type: "bold", text: "\x00\x01binary quote" }] }],
+  ])("falls back to reply text when a %s quote is binary", (_kind, quote) => {
+    const result = describeReplyTarget(
+      asMalformedTelegramMessage({
+        message_id: 2,
+        date: 1000,
+        chat: { id: 1, type: "private" },
+        quote,
+        reply_to_message: {
+          message_id: 1,
+          date: 900,
+          chat: { id: 1, type: "private" },
+          text: "Original message",
+          from: { id: 42, first_name: "Alice", is_bot: false },
+        },
+      }),
+    );
+    expect(result).toMatchObject({ body: "Original message", kind: "reply" });
+    expect(result?.quoteText).toBeUndefined();
   });
 
   it("falls back to external reply text when external quote text is binary", () => {

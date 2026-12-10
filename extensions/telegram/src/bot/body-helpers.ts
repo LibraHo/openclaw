@@ -153,6 +153,19 @@ function renderRichInlineText(value: RichText | undefined): string {
   }
 }
 
+export function resolveTelegramQuoteText(
+  quote: (NonNullable<Message["quote"]> & { rich_texts?: RichText[] }) | undefined,
+): string | undefined {
+  if (quote?.text) {
+    return quote.text;
+  }
+  // A rich message selection supplies inline fragments instead of plain quote text.
+  if (Array.isArray(quote?.rich_texts)) {
+    return quote.rich_texts.map(renderRichInlineText).join("\n");
+  }
+  return undefined;
+}
+
 function renderRichCaption(caption: RichBlockCaption | undefined): string {
   return caption
     ? joinRichText(
