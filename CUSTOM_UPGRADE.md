@@ -16,13 +16,19 @@
 |214762 上游行为适配|thread-lifecycle-errors.ts、thread-lifecycle-run.ts、src/agents/harness/errors.ts 及 src/auto-reply/reply/agent-runner-*.ts|8.35 在提交前收到明确的忙碌拒绝才退避，最长十分钟。避免新旧队列同时重试。验证已执行操作不会重放，取消能立即结束等待。|
 |217669 上游回移|extensions/codex/src/app-server/dynamic-tool-execution.ts|完成信号释放调用栈。用保留信号的 GC 回归验证。|
 |218618 官方客户端和本地版本选择|extensions/codex/package.json、src/app-server/version.ts、protocol-generated/json、pnpm-lock.yaml 及 extensions/openai/openai-provider.ts|J 固定 OpenAI Codex 0.177.3，源码标签 rust-v0.177.3，提交 58a34cdec07973026e933ce8ee6d436df11d22b9。升级时使用一套匹配的运行时、客户端版本和协议，重新验证 Linux code-mode host 与托管启动。不要强制写回旧 /opt 路径。|
-|218616 官方模型和路由适配|extensions/openai/ 目录和 extensions/codex/src/app-server/dynamic-tool-profile.ts|验证订阅可见性、Responses 路由、模型上下文、常规推理档和单次工具调用。配置仅给共享模型清单增加 openai/gpt-6.3-astra，不变更默认值。|
+|218616 官方模型和路由适配|extensions/openai/ 目录和 extensions/codex/src/app-server/dynamic-tool-profile.ts|验证订阅可见性、Responses 路由、模型上下文、常规推理档和单次工具调用。部署时将 `openai/gpt-6.3-astra` 注册到 `agents.defaults.models`。如启用了 `agents.defaults.modelPolicy.allow`，同时追加此项，保留现有条目和默认值。只注册模型会导致订阅可调用但菜单缺项。分别检查 main 和 invest 的已准备模型列表。|
 |215400 上游回移|src/cron/service/jobs.ts、recipient-thread.ts|验证换群清除旧话题、同目标保留话题、显式新话题优先。|
 |213064 上游行为适配|src/cron/delivery.ts、src/gateway/server-cron*.ts|完整确认才记送达。测试分块、发送后未知、确认后处理超时、脚本和命令防重发。|
 |210044 上游行为适配|src/agents/bash-tools.exec-*.ts、agent-tool-definition-adapter.ts|立即执行拒绝保留 SYSTEM_RUN_DENIED。审批与网络故障另行分类。|
 |200848 上游回移|src/agents/mcp-client-lifecycle.ts、agent-bundle-mcp-runtime.ts|仅识别有状态会话的失效响应，不重放工具调用。普通 400 和无状态 404 应维持原有行为。|
 |187718 上游回移|src/logging/redact-patterns.ts|单引号凭据遮盖及非密钥对照测试。|
 |211802 上游回移|src/auto-reply/usage-bar/translator.ts|保留可选格式 {timing.duration_ms\|durms}，检查缺值及秒、分钟边界。|
+
+## 部署验收及回退
+
+- J 镜像包含编译产物和已固定的 Codex 包。模型选择、Python 虚拟环境和 OpenD 网络还取决于 NAS 配置和挂载。核对网关就绪、模型菜单、一次工具调用、记忆检索无降级、技能读取、密钥解析、定时任务状态及 Telegram 探测。不要把投递未知的消息重新发送。
+- 回退到 I1 前先确认没有进行中的请求、定时任务或投递。核对当前配置与切换时的差异，仅撤回新增的 Astra 6.3 注册项和白名单项，保留之后产生的配置变动。使用保留的 I1 镜像和原有 Compose 挂载重新创建网关，复核 OpenD 网络和健康检查。J 没有引入数据库结构变更。只在数据损坏且另有恢复计划时使用数据库备份。
+- 8.35 的 `src/flows/doctor-core-checks.runtime.ts` 在所有工作区检查结束后才释放 MCP 运行时。多工作区环境应观察子进程峰值。按工作区释放的检查是单独的运维诊断，J 网关和原版 Doctor 都未引入这一改动。
 
 ## 旧分支仍须逐项核对的本地行为
 
