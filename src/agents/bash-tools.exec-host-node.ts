@@ -26,6 +26,7 @@ import {
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
 import { shouldAwaitExecApprovalInline } from "./bash-tools.exec-approval-wait.js";
+import { execDeniedError } from "./bash-tools.exec-denied.js";
 import {
   formatNodeInvokeFailureFollowup,
   invokeNodeSystemRun,
@@ -77,14 +78,14 @@ async function assertCurrentNodeGatewayPolicyAllowsDispatch(params: {
   // A human grant may bypass ask/allowlist, but never a later deny. Auto-review
   // additionally cannot stand in for a newly required human decision.
   if (current.hostSecurity === "deny") {
-    throw new Error("exec denied: host=node security=deny");
+    throw execDeniedError("exec denied: host=node security=deny");
   }
   if (params.authority === "human-approval") {
     return;
   }
   if (params.authority === "auto-review") {
     if (current.hostAsk === "always") {
-      throw new Error("exec denied: host=node ask=always requires human approval");
+      throw execDeniedError("exec denied: host=node ask=always requires human approval");
     }
     return;
   }
@@ -96,12 +97,12 @@ async function assertCurrentNodeGatewayPolicyAllowsDispatch(params: {
       current.hostAsk !== expected.hostAsk ||
       current.askFallback !== expected.askFallback
     ) {
-      throw new Error("exec denied: host=node fallback policy changed before dispatch");
+      throw execDeniedError("exec denied: host=node fallback policy changed before dispatch");
     }
     return;
   }
   if (!params.currentPolicyAllows?.(current)) {
-    throw new Error("exec denied: host=node policy changed before dispatch");
+    throw execDeniedError("exec denied: host=node policy changed before dispatch");
   }
 }
 
@@ -163,7 +164,7 @@ export async function executeNodeHostCommand(
     nodeSecurity === undefined ? hostSecurity : minSecurity(hostSecurity, nodeSecurity);
   const effectiveAsk = nodeAsk === undefined ? hostAsk : maxAsk(hostAsk, nodeAsk);
   if (effectiveSecurity === "deny") {
-    throw new Error("exec denied: host=node security=deny");
+    throw execDeniedError("exec denied: host=node security=deny");
   }
   const requiresAsk =
     requiresExecApproval({
@@ -180,7 +181,7 @@ export async function executeNodeHostCommand(
     effectiveSecurity === "allowlist" &&
     !(durableApprovalSatisfied || (analysisOk && allowlistSatisfied))
   ) {
-    throw new Error("exec denied: host=node allowlist miss (ask=off)");
+    throw execDeniedError("exec denied: host=node allowlist miss (ask=off)");
   }
   if (requiresAsk && params.nonInteractiveApproval) {
     const text = `Exec denied (approval_required): ${params.command}`;
@@ -189,6 +190,7 @@ export async function executeNodeHostCommand(
       details: {
         status: "failed",
         exitCode: null,
+        code: "SYSTEM_RUN_DENIED",
         failureKind: "approval_required",
         durationMs: 0,
         aggregated: text,
@@ -426,7 +428,7 @@ export async function executeNodeHostCommand(
         const inlineDecision = approvalRoute.state;
         const currentFallback = inlineDecision.timeoutContext;
         if (inlineDecision.deniedReason || !inlineDecision.approvedByAsk) {
-          throw new Error(
+          throw execDeniedError(
             execHostShared.buildHeadlessExecApprovalDeniedMessage({
               trigger: params.trigger,
               host: "node",
@@ -463,7 +465,9 @@ export async function executeNodeHostCommand(
           throw new Error(`exec denied: ${outcome.kind}`);
         }
         if (outcome.state.deniedReason || !outcome.state.approvedByAsk) {
-          throw new Error(`exec denied: ${outcome.state.deniedReason ?? "approval-required"}`);
+          throw execDeniedError(
+            `exec denied: ${outcome.state.deniedReason ?? "approval-required"}`,
+          );
         }
         inlineApprovedByAsk = true;
         inlineApprovalId = approvalId;

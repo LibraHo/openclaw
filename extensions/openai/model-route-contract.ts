@@ -5,6 +5,7 @@ export const OPENAI_GPT_6_ASTRA_MODEL_ID = "gpt-6-astra";
 export const OPENAI_GPT_6_LUNA_MODEL_ID = "gpt-6-luna";
 export const OPENAI_GPT_61_SOL_MODEL_ID = "gpt-6.1-sol";
 export const OPENAI_GPT_61_TERRA_MODEL_ID = "gpt-6.1-terra";
+export const OPENAI_GPT_63_ASTRA_MODEL_ID = "gpt-6.3-astra";
 export const OPENAI_GPT_62_ASTRA_MODEL_ID = "gpt-6.2-astra";
 export const OPENAI_GPT_62_SOL_MODEL_ID = "gpt-6.2-sol";
 export const OPENAI_GPT_56_MODEL_ID = "gpt-5.6";
@@ -51,6 +52,7 @@ const OPENAI_DUAL_ROUTE_MODEL_IDS = [
   OPENAI_GPT_6_LUNA_MODEL_ID,
   OPENAI_GPT_61_SOL_MODEL_ID,
   OPENAI_GPT_61_TERRA_MODEL_ID,
+  OPENAI_GPT_63_ASTRA_MODEL_ID,
   OPENAI_GPT_62_ASTRA_MODEL_ID,
   OPENAI_GPT_62_SOL_MODEL_ID,
   ...OPENAI_GPT_56_VARIANT_MODEL_IDS,
@@ -136,9 +138,23 @@ export function resolveOpenAICodexReasoningEfforts(
   ];
 }
 
-export function isOpenAIGpt62ModelId(value: string | undefined): boolean {
+export function isOpenAIGpt62Or63ModelId(value: string | undefined): boolean {
   const id = normalizeOpenAIRouteMembershipId(value);
-  return id === OPENAI_GPT_62_ASTRA_MODEL_ID || id === OPENAI_GPT_62_SOL_MODEL_ID;
+  return (
+    id === OPENAI_GPT_63_ASTRA_MODEL_ID ||
+    id === OPENAI_GPT_62_ASTRA_MODEL_ID ||
+    id === OPENAI_GPT_62_SOL_MODEL_ID
+  );
+}
+
+/** These routes use the manifest as their offline template on both transports. */
+export function usesOpenAIManifestForwardCompat(id: string): boolean {
+  return (
+    id === OPENAI_GPT_6_ASTRA_MODEL_ID ||
+    id === OPENAI_GPT_6_LUNA_MODEL_ID ||
+    id === OPENAI_GPT_61_TERRA_MODEL_ID ||
+    isOpenAIGpt62Or63ModelId(id)
+  );
 }
 
 export function isOpenAIDualRouteModelId(value: string | undefined): boolean {

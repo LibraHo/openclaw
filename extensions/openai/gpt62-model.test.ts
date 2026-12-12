@@ -16,6 +16,7 @@ const modelRegistry: ProviderResolveDynamicModelContext["modelRegistry"] = {
 };
 
 describe.each([
+  { id: "gpt-6.3-astra", name: "GPT-6.3 Astra", input: 8, output: 40 },
   { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", input: 2, output: 10 },
   { id: "gpt-6.2-astra", name: "GPT-6.2 Astra", input: 8, output: 40 },
 ])("$name", ({ id, name, input, output }) => {
@@ -104,7 +105,7 @@ describe.each([
 
   it("uses medium by default when available and honors observed native efforts", () => {
     expect(resolveUnifiedOpenAIThinkingProfile(id, "openclaw")).toEqual({
-      levels: ["off", ...efforts].map((id) => ({ id })),
+      levels: ["off", ...efforts].map((level) => ({ id: level })),
       defaultLevel: "medium",
     });
     expect(

@@ -7,21 +7,22 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { terminateCodexAppServerOrphan } from "./transport-process-containment.js";
 import { prepareCodexAppServerProcessRegistration } from "./transport-process-registration.js";
 import { readCodexAppServerProcessSnapshot } from "./transport-process-snapshot.js";
+import { createProcfsHandle } from "./transport-procfs.test-helper.js";
 
 const procfs = vi.hoisted(() => ({ files: new Map<string, string | Error | (() => string)>() }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...original,
-    readFile: (...args: Parameters<typeof original.readFile>) => {
+    open: (...args: Parameters<typeof original.open>) => {
       const file = args[0];
       if (typeof file !== "string" || !file.startsWith("/proc/")) {
-        return original.readFile(...args);
+        return original.open(...args);
       }
       const stored = procfs.files.get(file);
       const value = typeof stored === "function" ? stored() : stored;
       return typeof value === "string"
-        ? Promise.resolve(value)
+        ? Promise.resolve(createProcfsHandle(value))
         : Promise.reject(value ?? Object.assign(new Error("gone"), { code: "ENOENT" }));
     },
     readdir: (...args: Parameters<typeof original.readdir>) =>
@@ -68,6 +69,8 @@ describe("Codex registration procfs boundary", () => {
       maxEntries: 512,
       overflowPolicy: "reject-new",
     });
+    // Open SQLite under the real host's filesystem rules before simulating POSIX.
+    store.clear();
     vi.spyOn(process, "platform", "get").mockReturnValue("linux");
     // Synthetic PIDs must never reach the real signal syscall, even on regression.
     kill = vi.spyOn(process, "kill").mockImplementation(() => {
@@ -84,8 +87,8 @@ describe("Codex registration procfs boundary", () => {
   });
 
   afterEach(async () => {
-    store.clear();
     vi.restoreAllMocks();
+    store.clear();
     procfs.files.clear();
     await state.cleanup();
   });
@@ -156,6 +159,7 @@ describe("Codex registration procfs boundary", () => {
       if (mode !== "readable" && mode !== "startup") {
         await expect(registered).rejects.toMatchObject({
           reason: mode === "permission" || mode === "deadline" ? mode : "unavailable",
+          message: expect.stringMatching(/spawn identity, \d+ms/),
         });
         expect(store.entries()).toEqual([]);
         expect(kill).not.toHaveBeenCalled();

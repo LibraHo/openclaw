@@ -181,6 +181,17 @@ async function quiesceDescendants(
     if (Date.now() >= deadline) {
       return undefined;
     }
+    // A live launcher can still fork. Only scan the whole tree once the same
+    // root has actually stopped, including on the first pass after SIGSTOP.
+    if (process.platform === "linux") {
+      const current = await readCodexAppServerProcess(root.pid, deadline).catch(() => undefined);
+      if (!current || !isSameLiveRoot(current, root)) {
+        return undefined;
+      }
+      if (!isQuiescedState(current.state) && !(await waitForLinuxRootQuiescence(root, deadline))) {
+        return undefined;
+      }
+    }
     const snapshot = await readCodexAppServerProcessSnapshot(deadline).catch(() => undefined);
     if (!snapshot || Date.now() >= deadline) {
       return undefined;
@@ -191,9 +202,6 @@ async function quiesceDescendants(
     }
     if (!isSameLiveRoot(currentRoot, root, true)) {
       if (!(await signalSameRoot(root, "SIGSTOP", deadline)) || Date.now() >= deadline) {
-        return undefined;
-      }
-      if (process.platform === "linux" && !(await waitForLinuxRootQuiescence(root, deadline))) {
         return undefined;
       }
       continue;

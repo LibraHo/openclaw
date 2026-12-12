@@ -18,7 +18,9 @@ import {
 } from "./agent-tool-definition-adapter.js";
 import { wrapToolWithBeforeToolCallHook } from "./agent-tools.before-tool-call.js";
 import { createExecTool } from "./bash-tools.exec-run.js";
+import { resolveEmbeddedRunFailureSignal } from "./embedded-agent-runner/failure-signal.js";
 import type { ClientToolDefinition } from "./embedded-agent-runner/run/params.js";
+import { extractToolErrorCode } from "./embedded-agent-tool-results.js";
 
 type ToolExecute = ReturnType<typeof toToolDefinitions>[number]["execute"];
 const extensionContext = {} as Parameters<ToolExecute>[4];
@@ -94,6 +96,7 @@ describe("agent tool definition adapter", () => {
       | undefined;
     expect(details?.status).toBe("error");
     expect(details?.tool).toBe("exec");
+    expect(extractToolErrorCode(result)).toBeUndefined();
     expect(details?.error).toBe("nope");
   });
 
@@ -128,9 +131,20 @@ describe("agent tool definition adapter", () => {
 
     const expected = {
       status: "error",
+      code: "SYSTEM_RUN_DENIED",
       error: "exec denied: host=gateway security=deny",
     };
     expect(existing.details).toMatchObject(expected);
+    expect(
+      resolveEmbeddedRunFailureSignal({
+        trigger: "cron",
+        lastToolError: {
+          toolName: "exec",
+          error: expected.error,
+          errorCode: extractToolErrorCode(existing),
+        },
+      }),
+    ).toMatchObject({ code: "SYSTEM_RUN_DENIED", fatalForCron: true });
     expect(missing.details).toMatchObject(expected);
     expect(JSON.stringify(missing)).not.toContain("unavailable or not a directory");
   });
@@ -164,6 +178,7 @@ describe("agent tool definition adapter", () => {
 
     expect(result.details).toMatchObject({
       status: "error",
+      code: "SYSTEM_RUN_DENIED",
       error: "exec denied: host=sandbox security=deny",
     });
     expect(validateWorkdir).not.toHaveBeenCalled();

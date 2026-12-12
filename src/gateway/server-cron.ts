@@ -338,8 +338,8 @@ async function finalizeCronCompletionAnnouncement(params: {
           },
           payload: { text },
           abortSignal,
-          onDeliveryAttempt: (reachedRecipient) => {
-            deliveryMayHaveReachedRecipient ||= reachedRecipient;
+          onDeliveryState: (status) => {
+            deliveryMayHaveReachedRecipient = status !== "not-delivered";
           },
         }),
     });

@@ -10,6 +10,7 @@ import {
   readCodexAppServerProcessCommand,
   readCodexAppServerProcessSnapshot,
 } from "./transport-process-snapshot.js";
+import { createProcfsHandle } from "./transport-procfs.test-helper.js";
 
 const procfs = vi.hoisted(() => ({
   readFile: vi.fn<(file: string) => Promise<string>>(),
@@ -28,12 +29,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...original,
-    readFile: (...args: Parameters<typeof original.readFile>) =>
+    open: (...args: Parameters<typeof original.open>) =>
       typeof args[0] === "string" &&
       args[0].startsWith("/proc/") &&
       procfs.readFile.getMockImplementation()
-        ? procfs.readFile(args[0])
-        : original.readFile(...args),
+        ? procfs.readFile(args[0]).then(createProcfsHandle)
+        : original.open(...args),
     readdir: (...args: Parameters<typeof original.readdir>) =>
       args[0] === "/proc" && procfs.readdir.getMockImplementation()
         ? procfs.readdir()
@@ -42,6 +43,37 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 describe("Codex procfs command inspector", () => {
+  it.for([4095, 4096, 4097, 8192])(
+    "reads %i command bytes across buffer boundaries",
+    async (size, ctx) => {
+      ctx.onTestFinished(() => {
+        procfs.readFile.mockReset();
+        vi.restoreAllMocks();
+      });
+      vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+      const command = "x".repeat(size);
+      procfs.readFile.mockResolvedValue(command);
+      await expect(
+        readCodexAppServerProcessCommand(observedProcess, Date.now() + 2_000),
+      ).resolves.toBe(command);
+    },
+  );
+
+  it("bounds even a stalled procfs open", async (ctx) => {
+    ctx.onTestFinished(() => {
+      procfs.readFile.mockReset();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+    vi.useFakeTimers();
+    vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+    procfs.readFile.mockReturnValue(new Promise<string>(() => {}));
+    const result = readCodexAppServerProcessSnapshot(Date.now() + 2_000, [process.pid]);
+    const rejected = expect(result).rejects.toMatchObject({ reason: "deadline" });
+    await vi.advanceTimersByTimeAsync(2_001);
+    await rejected;
+  });
+
   it.for([
     "ready",
     "empty",

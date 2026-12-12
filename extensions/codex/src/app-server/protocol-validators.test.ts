@@ -176,7 +176,20 @@ describe("readCodexTurn", () => {
       items: [{ id: "item-1", type: "plan", text: "ship it" }],
     });
 
-    expect(turn?.items[0]).toEqual({ id: "item-1", type: "plan", text: "ship it" });
+    // ThreadItem owns the timing fields even when the payload is an untimed plan.
+    expect(turn?.items[0]).toEqual({
+      id: "item-1",
+      type: "plan",
+      text: "ship it",
+      startedAtMs: null,
+      completedAtMs: null,
+    });
+  });
+
+  it("keeps recorded thread item lifecycle timestamps", () => {
+    const item = { id: "p", type: "plan", text: "run", startedAtMs: 1000, completedAtMs: 2400 };
+    const turn = readCodexTurn({ id: "turn-1", status: "completed", items: [item] });
+    expect(turn?.items[0]).toEqual(item);
   });
 
   it("accepts nullable arrays in generated dynamic tool call items", () => {

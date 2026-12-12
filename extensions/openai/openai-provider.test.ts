@@ -179,7 +179,7 @@ vi.mock("openclaw/plugin-sdk/provider-stream-family", async (importOriginal) => 
   };
 });
 
-const OPENAI_CODEX_MODELS_URL = `${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=0.170.0`;
+const OPENAI_CODEX_MODELS_URL = `${OPENAI_CODEX_RESPONSES_BASE_URL}/models?client_version=0.177.3`;
 
 async function runWrappedPayloadCase(params: {
   wrap: NonNullable<ReturnType<typeof buildOpenAIProvider>["wrapStreamFn"]>;
@@ -935,7 +935,7 @@ describe("buildOpenAIProvider", () => {
 
     const requestUrl = vi.mocked(fetchGuard).mock.calls[0]?.[0].url;
     expect(new URL(requestUrl ?? "https://placeholder").searchParams.get("client_version")).toBe(
-      "0.170.0",
+      "0.177.3",
     );
   });
 
@@ -1155,7 +1155,7 @@ describe("buildOpenAIProvider", () => {
     ).not.toContainEqual({ id: "ultra" });
   });
 
-  it("publishes only account-visible GPT-6.2 models and retains live limits", async () => {
+  it("publishes only account-visible GPT-6.2 and GPT-6.3 models and retains live limits", async () => {
     const fetchGuard: LiveModelCatalogFetchGuard = vi.fn(async (params) => ({
       response: Response.json({
         models: [
@@ -1168,6 +1168,7 @@ describe("buildOpenAIProvider", () => {
             max_output_tokens: 64_000,
           },
           { slug: "gpt-6.2-astra", visibility: "hide" },
+          { slug: "gpt-6.3-astra", visibility: "list" },
         ],
       }),
       finalUrl: params.url,
@@ -1177,7 +1178,12 @@ describe("buildOpenAIProvider", () => {
       discoveryApiKey: "gpt62-account-test-oauth-token",
       fetchGuard,
     });
-    expect(provider.models.map(({ id }) => id)).toEqual(["gpt-6.2-sol"]);
+    expect(provider.models.map(({ id }) => id)).toEqual(["gpt-6.2-sol", "gpt-6.3-astra"]);
+    expect(provider.models[1]).toMatchObject({
+      id: "gpt-6.3-astra",
+      contextTokens: 272_000,
+      contextWindow: 1_050_000,
+    });
     expect(provider.models[0]).toMatchObject({
       api: "openai-chatgpt-responses",
       contextTokens: 200_000,
@@ -1219,6 +1225,7 @@ describe("buildOpenAIProvider", () => {
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-5.6-luna");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6-astra");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.1-terra");
+    expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.3-astra");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.2-astra");
     expect(provider.models.map((model) => model.id)).not.toContain("gpt-6.2-sol");
     expect(provider.models.map((model) => model.id)).toContain("gpt-5.5");

@@ -415,7 +415,7 @@ describe("dispatchGatewayCronFinishedNotifications", () => {
 
     expect(mocks.sendCronAnnouncePayloadStrict).toHaveBeenCalledWith(
       expect.objectContaining({
-        onDeliveryAttempt: expect.any(Function),
+        onDeliveryState: expect.any(Function),
         target: expect.objectContaining({
           channel: "telegram",
           to: "-1001234567890",
@@ -667,9 +667,15 @@ describe("dispatchGatewayCronFinishedNotifications", () => {
       honorsCancellation: false,
       recipientReached: true,
     },
+    {
+      description: "stalls on history after provider acknowledgement",
+      honorsCancellation: false,
+      recipientReached: true,
+      acknowledged: true,
+    },
   ])(
     "releases failure alert admission when a stalled sender $description",
-    async ({ honorsCancellation, recipientReached }) => {
+    async ({ honorsCancellation, recipientReached, acknowledged }) => {
       vi.useFakeTimers();
       try {
         let deliverySignal: AbortSignal | undefined;
@@ -677,15 +683,18 @@ describe("dispatchGatewayCronFinishedNotifications", () => {
         mocks.sendCronAnnouncePayloadStrict.mockImplementationOnce(
           ({
             abortSignal,
-            onDeliveryAttempt: reportDeliveryAttempt,
+            onDeliveryState: reportDeliveryState,
           }: {
             abortSignal: AbortSignal;
-            onDeliveryAttempt?: (reachedRecipient: boolean) => void;
+            onDeliveryState?: (status: "unknown" | "delivered") => void;
           }) =>
             new Promise<void>((_resolve, reject) => {
               deliverySignal = abortSignal;
               if (recipientReached) {
-                reportDeliveryAttempt?.(true);
+                reportDeliveryState?.("unknown");
+              }
+              if (acknowledged) {
+                reportDeliveryState?.("delivered");
               }
               if (honorsCancellation) {
                 abortSignal.addEventListener(
@@ -730,14 +739,22 @@ describe("dispatchGatewayCronFinishedNotifications", () => {
 
         await vi.advanceTimersByTimeAsync(1);
         expect(deliverySignal?.aborted).toBe(true);
-        await expect(deliveryOutcome).resolves.toEqual(
-          expect.objectContaining({ message: "cron: failure alert announcement timed out" }),
-        );
-        expect(onDeliverySettled).toHaveBeenCalledExactlyOnceWith({
-          delivered: recipientReached ? undefined : false,
-          status: recipientReached ? "unknown" : "not-delivered",
-          error: "cron: failure alert announcement timed out",
-        });
+        if (acknowledged) {
+          await expect(deliveryOutcome).resolves.toBeUndefined();
+          expect(onDeliverySettled).toHaveBeenCalledExactlyOnceWith({
+            delivered: true,
+            status: "delivered",
+          });
+        } else {
+          await expect(deliveryOutcome).resolves.toEqual(
+            expect.objectContaining({ message: "cron: failure alert announcement timed out" }),
+          );
+          expect(onDeliverySettled).toHaveBeenCalledExactlyOnceWith({
+            delivered: recipientReached ? undefined : false,
+            status: recipientReached ? "unknown" : "not-delivered",
+            error: "cron: failure alert announcement timed out",
+          });
+        }
         expect(getActiveGatewayRootWorkCount()).toBe(0);
         expect(vi.getTimerCount()).toBe(0);
       } finally {

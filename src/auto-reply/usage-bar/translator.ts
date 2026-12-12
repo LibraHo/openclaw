@@ -4,6 +4,11 @@ import {
   isRecord as isObject,
   parseStrictInteger,
 } from "@openclaw/normalization-core";
+import {
+  formatDurationCompact,
+  formatDurationPrecise,
+} from "../../infra/format-time/format-duration.js";
+
 export type UsageBarTemplate = Record<string, unknown>;
 export type UsageContract = Record<string, unknown>;
 type Vocab = Record<string, unknown>;
@@ -117,7 +122,7 @@ function meter(value: unknown, width: number, scale: unknown): string {
   return cells.slice(0, width).join("");
 }
 
-const VERB_NAMES = new Set(["num", "fixed", "dur", "pct", "inv", "alias", "meter"]);
+const VERB_NAMES = new Set(["num", "fixed", "dur", "durms", "pct", "inv", "alias", "meter"]);
 
 function parseBoundedIntegerArg(
   raw: string | undefined,
@@ -137,6 +142,16 @@ function applyVerb(name: string, args: string[], value: unknown, vocab: Vocab): 
     }
     case "dur":
       return dur(value);
+    case "durms": {
+      if (value == null || value === "") {
+        return "";
+      }
+      const ms = Number(value);
+      if (!Number.isFinite(ms)) {
+        return "";
+      }
+      return ms < 60_000 ? formatDurationPrecise(ms, { decimals: 1 }) : formatDurationCompact(ms);
+    }
     case "pct":
       return pct(value);
     case "inv":

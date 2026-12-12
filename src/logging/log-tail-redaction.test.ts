@@ -35,6 +35,7 @@ describe("readConfiguredLogTail redaction", () => {
         `Authorization: Basic ${basicSecret}`,
         `X-OpenClaw-Token: ${openClawToken}`,
         `x-pomerium-jwt-assertion: ${pomeriumJwt}`,
+        "{'password': 'private-data', 'passwd': 'private-data', 'token': 'private-data', 'secret': 'private-data', 'BRAVE_API_KEY': 'private-data', 'password_hint': 'public'}",
         "normal diagnostic line",
       ].join("\n") + "\n",
       "utf8",
@@ -47,6 +48,8 @@ describe("readConfiguredLogTail redaction", () => {
     );
     const text = payload.lines.join("\n");
 
+    expect(text).not.toContain("private-data");
+    expect(text).toContain("'password_hint': 'public'");
     expect(text).toContain("Authorization: Basic ***");
     expect(text).toContain("X-OpenClaw-Token: supers…7890");
     expect(text).toContain("x-pomerium-jwt-assertion: eyJhea…3456");

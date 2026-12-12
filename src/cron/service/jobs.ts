@@ -47,6 +47,7 @@ import {
 } from "./jobs-validation.js";
 import { normalizeOptionalAgentId, normalizeRequiredName } from "./normalize.js";
 import { mergeCronPayload } from "./payload-merge.js";
+import { canKeepRecipientThread } from "./recipient-thread.js";
 import type { CronServiceState } from "./state.js";
 
 const CRON_DECLARATIVE_LABEL_MAX_LENGTH = 200;
@@ -597,6 +598,15 @@ function mergeCronDelivery(
   }
   if ("threadId" in patch) {
     next.threadId = normalizeOptionalThreadValue(patch.threadId);
+  } else if (
+    next.threadId !== undefined &&
+    (next.channel !== existing?.channel ||
+      (next.to &&
+        next.to !== existing?.to &&
+        (!existing?.to || !canKeepRecipientThread(existing.to, next.to, next.channel))))
+  ) {
+    // A stored topic belongs to its recipient. An explicit thread in this edit wins.
+    next.threadId = undefined;
   }
   if ("accountId" in patch) {
     next.accountId = normalizeOptionalString(patch.accountId);

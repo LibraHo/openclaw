@@ -32,12 +32,18 @@ export class AgentHarnessSessionSupersededError extends Error {
 export class AgentHarnessPreflightError extends Error {
   /** Opts fallback into skipping only candidates owned by the selected harness. */
   readonly scope?: "harness";
+  readonly code?: string;
 
   constructor(message: string, options?: ErrorOptions & { scope?: "harness" }) {
     super(message, options);
     this.name = "AgentHarnessPreflightError";
     this.scope = options?.scope;
   }
+}
+
+/** Only a typed preflight refusal can certify that no native turn was submitted. */
+export function isAgentHarnessThreadBusyRefusal(err: unknown): err is AgentHarnessPreflightError {
+  return isAgentHarnessPreflightError(err) && err.code === "NATIVE_THREAD_BUSY";
 }
 
 // The host records the selected harness where the attempt runs. Plugins can opt

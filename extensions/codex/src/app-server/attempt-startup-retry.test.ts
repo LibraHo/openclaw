@@ -98,7 +98,7 @@ async function createStartupFailureFixture(
       '      process.stdout.write(`${JSON.stringify({ id: message.id, error: { code: -32001, message: "Server overloaded; retry later." } })}\\n`);',
       "      return;",
       "    }",
-      '    const result = message.method === "initialize"',
+      '    const result = message.method === "skills/list" ? { data: [] } : message.method === "initialize"',
       '      ? { userAgent: `openclaw/${mode === "unsupported" ? "0.1.0" : "0.149.0"} (macOS; test)` }',
       `      : ${JSON.stringify(threadStartResult("thread-recovered", "/repo"))};`,
       "    process.stdout.write(`${JSON.stringify({ id: message.id, result })}\\n`);",

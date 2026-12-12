@@ -55,6 +55,7 @@ import {
   handleAgentExecutionError,
   markOverloadRetryUnsafeToReplay,
   type OverloadRetryState,
+  type ThreadBusyRetryState,
 } from "./agent-runner-error-handler.js";
 import type {
   AgentTurnCompaction,
@@ -262,6 +263,8 @@ async function executeAgentTurnInternalWithRetryState(
     }
     params.opts?.onAgentRunStart?.(runId, admittedRunContext.current?.executionIdentityToken);
   };
+  // Across all fallback candidates, any native work rules out replay of this input.
+  const threadBusyRetry: ThreadBusyRetryState = { attempts: 0, nativeWorkObserved: false };
   const signalExecutionPhaseForTyping = (
     info: Parameters<NonNullable<RunEmbeddedAgentParams["onExecutionPhase"]>>[0],
   ) => {
@@ -282,6 +285,9 @@ async function executeAgentTurnInternalWithRetryState(
       info.phase === "model_call_started" ||
       info.phase === "tool_execution_started" ||
       info.phase === "assistant_output_started";
+    if (isUserVisibleExecutionActivity || info.phase === "before_agent_reply") {
+      threadBusyRetry.nativeWorkObserved = true;
+    }
     if (!isUserVisibleExecutionActivity) {
       return;
     }
@@ -395,6 +401,7 @@ async function executeAgentTurnInternalWithRetryState(
         runId,
         state: fallbackCycleState,
         liveModelSwitchRetries,
+        threadBusyRetry,
         shouldSurfaceToControlUi,
         timing: agentTurnTiming,
         overloadRetryState,

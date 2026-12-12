@@ -165,7 +165,11 @@ it("reports target policy denial as not executed", async () => {
       sessionKey: request.sessionKey,
     }),
   });
-  expect(result.details).toMatchObject({ status: "failed", failureKind: "policy-denied" });
+  expect(result.details).toMatchObject({
+    status: "failed",
+    code: "SYSTEM_RUN_DENIED",
+    failureKind: "policy-denied",
+  });
   expect(result.content).toEqual([
     expect.objectContaining({
       text: expect.not.stringMatching(/may have executed|request approval/),

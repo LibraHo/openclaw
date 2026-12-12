@@ -357,9 +357,9 @@ type FailureAlertTransportResult =
 async function sendGatewayCronFailureAlertUnderAdmission(
   params: CronFailureAlertParams,
 ): Promise<FailureAlertTransportResult> {
-  let mayHaveReachedRecipient = false;
-  const onDeliveryAttempt = (reachedRecipient: boolean) => {
-    mayHaveReachedRecipient ||= reachedRecipient;
+  const delivery: CronFailureNotificationDelivery = { status: "not-delivered" };
+  const onDeliveryState = (status: CronFailureNotificationDelivery["status"]) => {
+    delivery.status = status;
   };
   try {
     const { agentId, cfg: runtimeConfig } = params.resolveCronAgent(params.job.agentId);
@@ -375,7 +375,7 @@ async function sendGatewayCronFailureAlertUnderAdmission(
         webhookUrl,
         webhookToken: normalizeOptionalString(params.webhookToken),
         ssrfPolicy: params.ssrfPolicy,
-        onDeliveryAccepted: () => onDeliveryAttempt(true),
+        onDeliveryAccepted: () => onDeliveryState("delivered"),
         payload: {
           jobId: params.job.id,
           jobName: params.job.name,
@@ -413,7 +413,7 @@ async function sendGatewayCronFailureAlertUnderAdmission(
           ),
         },
         abortSignal: abortController.signal,
-        onDeliveryAttempt,
+        onDeliveryState,
       }),
       CRON_WEBHOOK_TIMEOUT_MS,
       {
@@ -437,12 +437,15 @@ async function sendGatewayCronFailureAlertUnderAdmission(
     };
   } catch (err) {
     const error = formatErrorMessage(err);
+    if (delivery.status === "delivered") {
+      return { kind: "settled", outcome: { delivered: true, status: "delivered" } };
+    }
     return {
       kind: "failed",
       error: err,
       outcome: {
-        delivered: mayHaveReachedRecipient ? undefined : false,
-        status: mayHaveReachedRecipient ? "unknown" : "not-delivered",
+        delivered: delivery.status === "unknown" ? undefined : false,
+        status: delivery.status,
         error,
       },
     };

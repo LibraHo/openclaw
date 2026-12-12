@@ -309,7 +309,16 @@ export async function handleDynamicToolCallWithTimeout(params: {
     params.signal.removeEventListener("abort", abortFromRun);
     resolveAbort = undefined;
     if (!timedOut && !controller.signal.aborted) {
-      controller.abort(new Error("OpenClaw dynamic tool call finished."));
+      // A retained AbortSignal must not pin the completed caller's async stack.
+      const stackTraceLimit = Error.stackTraceLimit;
+      let reason: Error;
+      try {
+        Error.stackTraceLimit = 0;
+        reason = new Error("OpenClaw dynamic tool call finished.");
+      } finally {
+        Error.stackTraceLimit = stackTraceLimit;
+      }
+      controller.abort(reason);
     }
   }
 }

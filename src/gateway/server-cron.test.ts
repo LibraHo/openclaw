@@ -1836,8 +1836,8 @@ describe("buildGatewayCronService", () => {
       });
       sendCronAnnouncePayloadStrictMock.mockImplementationOnce(async (...args: unknown[]) => {
         const attempt = requireRecord(args[0], "suppressed cron announcement");
-        if (typeof attempt.onDeliveryAttempt === "function") {
-          attempt.onDeliveryAttempt(recipientReached);
+        if (typeof attempt.onDeliveryState === "function") {
+          attempt.onDeliveryState(recipientReached ? "unknown" : "not-delivered");
         }
         return {
           status: "suppressed",
@@ -1940,8 +1940,8 @@ describe("buildGatewayCronService", () => {
             });
       sendCronAnnouncePayloadStrictMock.mockImplementationOnce(async (...args: unknown[]) => {
         const attempt = requireRecord(args[0], "partial cron announcement");
-        if (typeof attempt.onDeliveryAttempt === "function") {
-          attempt.onDeliveryAttempt(true);
+        if (typeof attempt.onDeliveryState === "function") {
+          attempt.onDeliveryState("unknown");
         }
         throw deliveryError;
       });

@@ -5,7 +5,7 @@ import type {
 } from "openclaw/plugin-sdk/plugin-entry";
 import { normalizeLowercaseStringOrEmpty as normalizeModelId } from "openclaw/plugin-sdk/string-coerce-runtime";
 import {
-  isOpenAIGpt62ModelId,
+  isOpenAIGpt62Or63ModelId,
   OPENAI_GPT_53_CODEX_SPARK_MODEL_ID,
   OPENAI_GPT_54_MINI_MODEL_ID,
   OPENAI_GPT_54_MODEL_ID,
@@ -99,14 +99,14 @@ function buildOpenAIThinkingProfile(params: {
   const modelId = normalizeModelId(params.modelId);
   const agentRuntime = normalizeModelId(params.agentRuntime ?? "");
   const codexEfforts = params.compat?.supportedReasoningEfforts?.map(normalizeModelId);
-  const isGpt62 = isOpenAIGpt62ModelId(modelId);
+  const isGpt62Or63 = isOpenAIGpt62Or63ModelId(modelId);
   const isGpt6Luna = modelId === OPENAI_GPT_6_LUNA_MODEL_ID;
   if (
     modelId === OPENAI_GPT_6_ASTRA_MODEL_ID ||
     isGpt6Luna ||
     modelId === OPENAI_GPT_61_SOL_MODEL_ID ||
     modelId === OPENAI_GPT_61_TERRA_MODEL_ID ||
-    isGpt62
+    isGpt62Or63
   ) {
     const efforts =
       codexEfforts ??
@@ -116,7 +116,7 @@ function buildOpenAIThinkingProfile(params: {
     const levels = buildCodexLevels(efforts);
     return {
       levels,
-      ...((isGpt6Luna || modelId === OPENAI_GPT_61_TERRA_MODEL_ID || isGpt62) &&
+      ...((isGpt6Luna || modelId === OPENAI_GPT_61_TERRA_MODEL_ID || isGpt62Or63) &&
       efforts.includes("medium")
         ? { defaultLevel: "medium" }
         : {}),

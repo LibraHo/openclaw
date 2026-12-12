@@ -4,6 +4,7 @@
  * logging for failed tool calls.
  */
 import { createHash } from "node:crypto";
+import { extractErrorCode } from "../infra/errors.js";
 import { logDebug, logError } from "../logger.js";
 import { redactToolDetail } from "../logging/redact.js";
 import { isPlainObject } from "../utils.js";
@@ -38,6 +39,7 @@ import {
   getInternalToolExecutionPreparer,
 } from "./runtime/internal-hooks.js";
 import type { ToolDefinition } from "./sessions/index.js";
+import { isExecLikeToolName } from "./tool-error-summary.js";
 import { normalizeToolPolicyName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult, ToolInputError } from "./tools/common.js";
 
@@ -256,9 +258,13 @@ function normalizeToolExecutionResult(params: {
 function buildToolExecutionErrorResult(params: {
   toolName: string;
   message: string;
+  cause?: unknown;
 }): AgentToolResult<unknown> {
+  const execDenied =
+    isExecLikeToolName(params.toolName) && extractErrorCode(params.cause) === "SYSTEM_RUN_DENIED";
   return jsonResult({
     status: "error",
+    ...(execDenied ? { code: "SYSTEM_RUN_DENIED" } : {}),
     tool: params.toolName,
     error: params.message,
   });
@@ -303,6 +309,7 @@ async function executeAdaptedToolOperation(params: {
     return buildToolExecutionErrorResult({
       toolName: params.normalizedToolName,
       message: described.message,
+      cause: err,
     });
   }
 }

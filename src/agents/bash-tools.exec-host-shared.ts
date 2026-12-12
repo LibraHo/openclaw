@@ -31,6 +31,7 @@ import {
   isExecApprovalRunAbortedError,
   resolveRegisteredExecApprovalDecision,
 } from "./bash-tools.exec-approval-request.js";
+import { execDeniedError } from "./bash-tools.exec-denied.js";
 import {
   buildApprovalPendingMessage,
   DEFAULT_APPROVAL_TIMEOUT_MS,
@@ -240,7 +241,7 @@ export async function resolveExecHostApprovalContext(params: {
     ? "deny"
     : minSecurity(hostSecurity, approvals.agent.askFallback);
   if (hostSecurity === "deny") {
-    throw new Error(`exec denied: host=${params.host} security=deny`);
+    throw execDeniedError(`exec denied: host=${params.host} security=deny`);
   }
   return { approvals, hostSecurity, hostAsk, askFallback };
 }

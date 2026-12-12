@@ -2429,7 +2429,7 @@ describe("gateway server cron", () => {
       });
 
       sendCronAnnouncePayloadStrictMock.mockImplementationOnce(async (params) => {
-        params.onDeliveryAttempt?.(false);
+        params.onDeliveryState?.("not-delivered");
         return {
           status: "suppressed",
           results: [],

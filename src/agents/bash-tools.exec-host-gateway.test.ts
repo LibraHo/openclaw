@@ -2451,7 +2451,7 @@ EOF`,
       runGatewayAllowlist({
         command: "node --version",
       }),
-    ).rejects.toThrow("exec denied: allowlist miss");
+    ).rejects.toMatchObject({ message: "exec denied: allowlist miss", code: "SYSTEM_RUN_DENIED" });
   });
 
   it("uses sessionKey for followups when notifySessionKey is absent", async () => {
@@ -2909,7 +2909,10 @@ EOF`,
       });
 
       expect(result.pendingResult).toBeUndefined();
-      expect(result.deniedResult?.details.status).toBe("failed");
+      expect(result.deniedResult?.details).toMatchObject({
+        status: "failed",
+        code: "SYSTEM_RUN_DENIED",
+      });
       expect(result.deniedResult?.content[0]).toEqual(
         expect.objectContaining({
           text: "Exec denied (gateway id=req-1, user-denied): find . -maxdepth 1",
@@ -3964,7 +3967,7 @@ EOF`,
         .run();
       const denied = await result.revalidateBeforeExecution?.();
       security.stop();
-      expect(denied?.details.status).toBe("failed");
+      expect(denied?.details).toMatchObject({ status: "failed", code: "SYSTEM_RUN_DENIED" });
       expect(denied?.content[0]).toEqual(
         expect.objectContaining({
           text: expect.stringContaining("standing grant no longer valid"),

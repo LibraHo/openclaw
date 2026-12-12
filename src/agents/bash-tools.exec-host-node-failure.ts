@@ -138,6 +138,7 @@ export function formatNodeInvokeFailureToolResult(params: {
     details: {
       status: "failed",
       exitCode: null,
+      ...(params.failure.reason === "policy-denied" ? { code: params.failure.code } : {}),
       failureKind: params.failure.reason,
       reason: params.failure.reason,
       nodeInvokeFailure: {

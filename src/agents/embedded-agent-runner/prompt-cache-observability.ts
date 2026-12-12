@@ -88,6 +88,11 @@ function buildTrackerKey(params: {
   sessionId: string;
 }): string {
   const promptCacheKey = params.promptCacheKey?.trim();
+  // Provider affinity can span simultaneous sessions. Keep the local lifecycle
+  // and pending tool-truncation diagnostics private to each such session.
+  if (promptCacheKey && /^openclaw-route-[a-f0-9]{32}$/u.test(promptCacheKey)) {
+    return JSON.stringify([promptCacheKey, params.sessionId]);
+  }
   if (promptCacheKey) {
     return promptCacheKey;
   }

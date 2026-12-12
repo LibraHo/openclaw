@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
+import { withTimeout } from "./timeout.js";
 
 export type PosixProcess = {
   pid: number;
@@ -80,24 +81,17 @@ export async function readCodexAppServerProcessCommand(
 ): Promise<string> {
   let output: string;
   if (process.platform === "linux") {
+    const buffer = Buffer.allocUnsafe(4096);
     let pending = false;
     do {
-      const remainingMs = deadline - Date.now();
-      if (remainingMs <= 0) {
-        throw new ProcessInspectionError("deadline");
-      }
-      let command: string;
-      try {
-        command = await readFile(`/proc/${observed.pid}/cmdline`, {
-          encoding: "utf8",
-          signal: AbortSignal.timeout(remainingMs),
-        });
-      } catch (error) {
+      const command = await withinInspectionDeadline(deadline, () =>
+        readProcFile(`/proc/${observed.pid}/cmdline`, deadline, buffer),
+      ).catch((error: unknown) => {
         throw inspectionFailure(error);
-      }
+      });
       // Linux can expose zero command bytes during exec startup. Wait only for
       // that state, with the original identity and deadline, including the final read.
-      if (!command || pending) {
+      if (command.length === 0 || pending) {
         const current = await readCodexAppServerProcess(observed.pid, deadline);
         if (
           !current ||
@@ -109,7 +103,7 @@ export async function readCodexAppServerProcessCommand(
           throw new ProcessInspectionError("unavailable");
         }
       }
-      output = command.split("\0").join(" ").trim();
+      output = command.toString("utf8").split("\0").join(" ").trim();
       pending = command.length === 0;
       if (pending) {
         await setImmediate();
@@ -221,84 +215,164 @@ function parseProcesses(output: string, selected: boolean): PosixProcess[] {
   return rows;
 }
 
-// Linux exposes stronger start identities in procfs; BusyBox ps on supported
-// Alpine installs has no lstart. Boot identity prevents reuse across reboots.
-async function readLinuxProcesses(
-  selected: readonly number[] | undefined,
-  deadline: number,
-): Promise<PosixProcess[]> {
+function remainingInspectionTime(deadline: number): number {
   const remainingMs = deadline - Date.now();
   if (remainingMs <= 0) {
     throw new ProcessInspectionError("deadline");
   }
-  const options = { encoding: "utf8" as const, signal: AbortSignal.timeout(remainingMs) };
-  try {
-    const bootId = (await readFile("/proc/sys/kernel/random/boot_id", options)).trim();
-    if (!/^[a-f0-9-]{36}$/.test(bootId)) {
-      throw new ProcessInspectionError("unavailable");
-    }
-    const pids = selected === undefined ? await readdir("/proc") : selected.map(String);
+  return remainingMs;
+}
+
+function isMissingProcess(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ESRCH")
+  );
+}
+
+// Linux exposes stronger start identities in procfs; BusyBox ps on supported
+// Alpine installs has no lstart. Boot identity prevents reuse across reboots.
+function readLinuxProcesses(
+  selected: readonly number[] | undefined,
+  deadline: number,
+): Promise<PosixProcess[]> {
+  return withinInspectionDeadline(deadline, async () => {
+    // The sequential scan consumes each record before reusing its buffer.
+    const buffer = Buffer.allocUnsafe(4096);
+    const bootId = parseLinuxBootId(
+      (await readProcFile("/proc/sys/kernel/random/boot_id", deadline, buffer)).toString("utf8"),
+    );
+    remainingInspectionTime(deadline);
+    const entries = selected ? selected.map(String) : await readdir("/proc");
     const rows: PosixProcess[] = [];
     let bytes = 0;
-    for (const entry of pids) {
+    for (const entry of entries) {
       if (!/^\d+$/.test(entry)) {
         continue;
       }
-      if (Date.now() >= deadline) {
-        throw new ProcessInspectionError("deadline");
-      }
-      const stat = await readFile(`/proc/${entry}/stat`, options).catch((error: unknown) => {
-        // A process may exit between enumeration and read. Other failures must
-        // not turn an unreadable process into proof that an orphan is gone.
-        if (
-          error &&
-          typeof error === "object" &&
-          "code" in error &&
-          (error.code === "ENOENT" || error.code === "ESRCH")
-        ) {
-          return undefined;
+      let stat: Buffer;
+      try {
+        stat = await readProcFile(
+          `/proc/${entry}/stat`,
+          deadline,
+          buffer,
+          PROCESS_INSPECTION_MAX_BYTES - bytes,
+        );
+      } catch (error) {
+        // A process can exit between enumeration and read; denial never proves exit.
+        if (isMissingProcess(error)) {
+          continue;
         }
         throw error;
-      });
-      if (stat === undefined) {
-        continue;
       }
       bytes += stat.length;
-      if (bytes > PROCESS_INSPECTION_MAX_BYTES) {
-        throw new ProcessInspectionError("unavailable");
+      const row = parseLinuxProcess(stat.toString("utf8"), entry, bootId, selected !== undefined);
+      if (row) {
+        rows.push(row);
       }
-      // comm can contain spaces, newlines and ')'; fields 3..N follow its last ')'.
-      const commEnd = stat.lastIndexOf(")");
-      const fields = stat
-        .slice(commEnd + 1)
-        .trim()
-        .split(/\s+/);
-      const ppid = Number(fields[1]);
-      const pgid = Number(fields[2]);
-      const startTicks = fields[19];
-      if (
-        commEnd < 0 ||
-        ![ppid, pgid].every(Number.isSafeInteger) ||
-        (selected !== undefined && (pgid <= 0 || ppid < 0)) ||
-        !/^\d+$/.test(startTicks ?? "")
-      ) {
-        throw new ProcessInspectionError("unavailable");
-      }
-      if (pgid > 0) {
-        rows.push({
-          pid: Number(entry),
-          ppid,
-          pgid,
-          state: fields[0]!,
-          startedAt: `${bootId}:${startTicks}`,
-        });
-      }
-    }
-    if (Date.now() >= deadline) {
-      throw new ProcessInspectionError("deadline");
     }
     return rows;
-  } catch (error) {
+  }).catch((error: unknown) => {
     throw inspectionFailure(error);
+  });
+}
+
+function parseLinuxBootId(value: string): string {
+  const bootId = value.trim();
+  if (!/^[a-f0-9-]{36}$/.test(bootId)) {
+    throw new ProcessInspectionError("unavailable");
+  }
+  return bootId;
+}
+
+function parseLinuxProcess(
+  stat: string,
+  entry: string,
+  bootId: string,
+  selected: boolean,
+): PosixProcess | undefined {
+  // comm can contain spaces, newlines and ')'; fields 3..N follow its last ')'.
+  const commEnd = stat.lastIndexOf(")");
+  const fields = stat
+    .slice(commEnd + 1)
+    .trim()
+    .split(/\s+/, 20);
+  const ppid = Number(fields[1]);
+  const pgid = Number(fields[2]);
+  const startTicks = fields[19];
+  if (
+    commEnd < 0 ||
+    ![ppid, pgid].every(Number.isSafeInteger) ||
+    (selected && (pgid <= 0 || ppid < 0)) ||
+    !/^\d+$/.test(startTicks ?? "")
+  ) {
+    throw new ProcessInspectionError("unavailable");
+  }
+  // An exiting task can lose its signal lock and report pgid=-1, threads=0.
+  // Full scans omit that row; selected owners still require usable group evidence.
+  if (pgid > 0) {
+    return {
+      pid: Number(entry),
+      ppid,
+      pgid,
+      state: fields[0]!,
+      startedAt: `${bootId}:${startTicks}`,
+    };
+  }
+  return undefined;
+}
+
+/** A queued or blocked filesystem operation must not hold its caller past the deadline. */
+async function withinInspectionDeadline<T>(deadline: number, read: () => Promise<T>): Promise<T> {
+  const remainingMs = remainingInspectionTime(deadline);
+  const value = await withTimeout(
+    read(),
+    remainingMs,
+    "Process inspection deadline",
+    () => new ProcessInspectionError("deadline"),
+  );
+  remainingInspectionTime(deadline);
+  return value;
+}
+
+async function readProcFile(
+  file: string,
+  deadline: number,
+  scratch: Buffer,
+  maxBytes = PROCESS_INSPECTION_MAX_BYTES,
+): Promise<Buffer> {
+  // No runtime launch: procfs reads cannot load ambient preloads or project config.
+  remainingInspectionTime(deadline);
+  const handle = await open(file, "r");
+  try {
+    let buffer = scratch;
+    let bytes = 0;
+    for (;;) {
+      remainingInspectionTime(deadline);
+      const { bytesRead } = await handle.read(
+        buffer,
+        bytes,
+        Math.min(buffer.length - bytes, maxBytes - bytes + 1),
+        null,
+      );
+      remainingInspectionTime(deadline);
+      if (bytesRead === 0) {
+        return buffer.subarray(0, bytes);
+      }
+      bytes += bytesRead;
+      if (bytes > maxBytes) {
+        throw new ProcessInspectionError("unavailable");
+      }
+      if (bytes === buffer.length) {
+        const next = Buffer.allocUnsafe(Math.min(buffer.length * 2, maxBytes + 1));
+        buffer.copy(next);
+        buffer = next;
+      }
+    }
+  } finally {
+    // A timed-out syscall can finish later; its descriptor still belongs to this read.
+    await handle.close();
   }
 }

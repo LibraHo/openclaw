@@ -20,6 +20,10 @@ import {
   renderRateLimitOrOverloadedCopy,
   renderRateLimitReplyCopy,
 } from "../../agents/failover/user-copy.js";
+import {
+  isAgentHarnessPreflightError,
+  isAgentHarnessThreadBusyRefusal,
+} from "../../agents/harness/errors.js";
 import { LiveSessionModelSwitchError } from "../../agents/live-model-switch-error.js";
 import { isAgentRunRestartAbortReason } from "../../agents/run-termination.js";
 import { logVerbose } from "../../globals.js";
@@ -50,6 +54,27 @@ import {
 } from "./reply-operation-abort.js";
 
 const MAX_LIVE_SWITCH_RETRIES = 2;
+const THREAD_BUSY_RETRY_BASE_DELAY_MS = 2_000;
+const THREAD_BUSY_RETRY_MAX_DELAY_MS = 60_000;
+const THREAD_BUSY_RETRY_BUDGET_MS = 10 * 60_000;
+const THREAD_BUSY_EXHAUSTED_TEXT =
+  "⚠️ The agent was still busy with earlier work, so this message was not processed. Send it again once that work finishes.";
+
+export type ThreadBusyRetryState = {
+  attempts: number;
+  nativeWorkObserved: boolean;
+  firstRefusedAtMs?: number;
+};
+
+function resolveThreadBusyRetryDelayMs(state: ThreadBusyRetryState, nowMs: number) {
+  const firstRefusedAtMs = (state.firstRefusedAtMs ??= nowMs);
+  const delayMs = Math.min(
+    THREAD_BUSY_RETRY_BASE_DELAY_MS * 2 ** state.attempts,
+    THREAD_BUSY_RETRY_MAX_DELAY_MS,
+  );
+  return nowMs + delayMs - firstRefusedAtMs <= THREAD_BUSY_RETRY_BUDGET_MS ? delayMs : undefined;
+}
+
 const TRANSIENT_HTTP_RETRY_DELAY_MS = 2_500;
 // Overload recovery stays inside one turn: bounded backoff absorbs short provider incidents,
 // while the delayed notice prevents a long silent wait without becoming assistant content.
@@ -109,6 +134,7 @@ export async function handleAgentExecutionError(params: {
   runId: string;
   state: AgentFallbackCycleState;
   liveModelSwitchRetries: number;
+  threadBusyRetry: ThreadBusyRetryState;
   shouldSurfaceToControlUi: boolean;
   timing: AgentTurnTimingTracker;
   overloadRetryState: OverloadRetryState;
@@ -289,7 +315,40 @@ export async function handleAgentExecutionError(params: {
   if (findCliTimeoutError(err)?.cliTimeout.observedActivity === true) {
     markOverloadRetryUnsafeToReplay(params.overloadRetryState);
   }
+  const preflightRefusal = isAgentHarnessPreflightError(err);
   if (
+    isAgentHarnessThreadBusyRefusal(err) &&
+    !params.threadBusyRetry.nativeWorkObserved &&
+    !params.overloadRetryState.unsafeToReplay
+  ) {
+    const delay = resolveThreadBusyRetryDelayMs(params.threadBusyRetry, Date.now());
+    if (delay === undefined) {
+      takePendingLifecycleTerminal().emit("error", err);
+      turn.replyOperation?.fail("run_failed", err);
+      await params.modelPatch.fail(err);
+      return {
+        kind: "final",
+        payload: markAgentRunFailureReplyPayload({ text: THREAD_BUSY_EXHAUSTED_TEXT }),
+        postCompactionModelFailure,
+      };
+    }
+    params.threadBusyRetry.attempts += 1;
+    logVerbose(
+      `Agent thread busy before native work; retrying run ${params.runId} in ${delay}ms (retry ${params.threadBusyRetry.attempts}).`,
+    );
+    const abortAction = await waitForRetryBackoff(
+      delay,
+      turn.replyOperation?.abortSignal ?? turn.opts?.abortSignal,
+    );
+    if (abortAction) {
+      return abortAction;
+    }
+    params.state.pendingLifecycleTerminal = undefined;
+    turn.replyOperation?.recordActivity();
+    return { kind: "retry" };
+  }
+  if (
+    !preflightRefusal &&
     isOverloaded &&
     !params.overloadRetryState.unsafeToReplay &&
     params.overloadRetryState.retryCount < MAX_OVERLOAD_RETRIES
@@ -417,6 +476,7 @@ export async function handleAgentExecutionError(params: {
     return { kind: "retry" };
   }
   if (
+    !preflightRefusal &&
     isTransientHttp &&
     (!providerRequestError || providerRequestError.allowTransientHttpRetry) &&
     !params.overloadRetryState.unsafeToReplay &&

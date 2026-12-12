@@ -55,6 +55,23 @@ describe("usage-bar verbs", () => {
     expect(render([{ text: "{x|dur}" }], { x: 1980 })).toBe("33m");
   });
 
+  it.each([
+    [0, "0ms"],
+    [999, "999ms"],
+    [1000, "1s"],
+    [12300, "12.3s"],
+    [45000, "45s"],
+    [60000, "1m"],
+    [65000, "1m5s"],
+    [7380000, "2h3m"],
+    ["invalid", ""],
+    [null, ""],
+  ])("formats millisecond response time %s", (duration, expected) => {
+    expect(
+      render([{ text: "{timing.duration_ms|durms}" }], { timing: { duration_ms: duration } }),
+    ).toBe(expected);
+  });
+
   it("pct and inv", () => {
     expect(render([{ text: "{x|pct}" }], { x: 96 })).toBe("96%");
     expect(render([{ text: "{x|inv|pct}" }], { x: 75 })).toBe("25%");

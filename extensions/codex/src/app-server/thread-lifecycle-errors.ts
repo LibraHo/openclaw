@@ -1,4 +1,7 @@
-import { formatErrorMessage } from "openclaw/plugin-sdk/agent-harness-runtime";
+import {
+  AgentHarnessPreflightError,
+  formatErrorMessage,
+} from "openclaw/plugin-sdk/agent-harness-runtime";
 
 export class CodexThreadStartRequestError extends Error {
   constructor(cause: unknown) {
@@ -21,7 +24,12 @@ export class CodexRestrictedToolSurfaceAttestationError extends Error {
   }
 }
 
-export class CodexAdoptedThreadActiveError extends Error {
+/** Restricted to thread preparation, before turn/start or a steer is sent. */
+export class CodexThreadBusyError extends AgentHarnessPreflightError {
+  override readonly code = "NATIVE_THREAD_BUSY";
+}
+
+export class CodexAdoptedThreadActiveError extends CodexThreadBusyError {
   constructor() {
     super("Codex session became active in another runner; wait for it to finish before continuing");
     this.name = "CodexAdoptedThreadActiveError";

@@ -69,6 +69,7 @@ import {
   registerExecApprovalRequestForHostOrThrow,
 } from "./bash-tools.exec-approval-request.js";
 import { shouldAwaitExecApprovalInline } from "./bash-tools.exec-approval-wait.js";
+import { execDeniedError } from "./bash-tools.exec-denied.js";
 import {
   buildHeadlessExecApprovalDeniedMessage,
   buildExecApprovalFollowupTarget,
@@ -406,6 +407,7 @@ function buildGatewayExecApprovalFollowupSummary(params: {
 function buildGatewayExecApprovalDeniedToolResult(params: {
   approvalId?: string;
   deniedReason: string;
+  policyDenied?: boolean;
   command: string;
   cwd: string;
 }): AgentToolResult<ExecToolDetails> {
@@ -420,6 +422,7 @@ function buildGatewayExecApprovalDeniedToolResult(params: {
       exitCode: null,
       durationMs: 0,
       aggregated: text,
+      ...(params.policyDenied === false ? {} : { code: "SYSTEM_RUN_DENIED" }),
       timedOut: params.deniedReason.includes("timeout"),
       cwd: params.cwd,
     },
@@ -734,6 +737,7 @@ export async function processGatewayAllowlist(
         details: {
           status: "failed",
           exitCode: null,
+          code: "SYSTEM_RUN_DENIED",
           failureKind: "approval_required",
           durationMs: 0,
           aggregated: text,
@@ -889,6 +893,7 @@ export async function processGatewayAllowlist(
           const invalidReason = grantUse?.outcome ?? "grant-store-unavailable";
           emitGrantEvent(false, `standing-grant-invalidated ${invalidReason}`);
           return buildGatewayExecApprovalDeniedToolResult({
+            policyDenied: grantUse !== undefined,
             deniedReason: `standing grant no longer valid (${invalidReason}); the next occurrence will prompt for approval again`,
             command: params.command,
             cwd: params.workdir,
@@ -1163,7 +1168,7 @@ export async function processGatewayAllowlist(
           trigger: params.trigger,
           decision: preResolvedDecision,
         });
-        throw new Error(
+        throw execDeniedError(
           buildHeadlessExecApprovalDeniedMessage({
             trigger: params.trigger,
             host: "gateway",
@@ -1365,6 +1370,7 @@ export async function processGatewayAllowlist(
           deniedResult: buildGatewayExecApprovalDeniedToolResult({
             approvalId,
             deniedReason: approvalDecision.deniedReason,
+            policyDenied: !approvalDecision.requestFailed && !approvalDecision.runAborted,
             command: params.command,
             cwd: params.workdir,
           }),
@@ -1635,7 +1641,7 @@ export async function processGatewayAllowlist(
       durableApprovalSatisfied,
     })
   ) {
-    throw new Error("exec denied: allowlist miss");
+    throw execDeniedError("exec denied: allowlist miss");
   }
 
   await commitExecutionAuthorization({

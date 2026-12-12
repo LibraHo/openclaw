@@ -1,10 +1,8 @@
 import { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createDeferred } from "openclaw/plugin-sdk/extension-shared";
+import { createOpenClawTestState } from "openclaw/plugin-sdk/test-state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { terminateCodexAppServerOrphan } from "./transport-process-containment.js";
 import {
@@ -56,14 +54,15 @@ async function openStore() {
 }
 
 describe("Codex process registration", () => {
-  let root: string;
+  let state: Awaited<ReturnType<typeof createOpenClawTestState>>;
   let store: Awaited<ReturnType<typeof openStore>>;
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "codex-process-registration-"));
-    vi.stubEnv("OPENCLAW_STATE_DIR", root);
-    vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
+    state = await createOpenClawTestState({ prefix: "codex-process-registration-" });
     store = await openStore();
+    // Open SQLite under the real host's filesystem rules before simulating POSIX.
+    store.clear();
+    vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     vi.mocked(readCodexAppServerProcessSnapshot).mockResolvedValue([
       observer,
       { ...parent, ppid: 1, state: "Z" },
@@ -74,11 +73,10 @@ describe("Codex process registration", () => {
   });
 
   afterEach(async () => {
-    store.clear();
     vi.restoreAllMocks();
+    store.clear();
     vi.resetAllMocks();
-    vi.unstubAllEnvs();
-    await fs.rm(root, { recursive: true, force: true });
+    await state.cleanup();
   });
 
   it("never kills a same-second replacement process running a different command", async () => {
@@ -278,7 +276,7 @@ describe("Codex process registration", () => {
       expect(
         service.start({
           config: {},
-          stateDir: root,
+          stateDir: state.stateDir,
           logger: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
         }),
       ).toBeUndefined();

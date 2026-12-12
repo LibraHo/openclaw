@@ -130,7 +130,7 @@ describe("sendCronAnnouncePayloadStrict", () => {
         return [delivered];
       },
     );
-    const onDeliveryAttempt = vi.fn();
+    const onDeliveryState = vi.fn();
     const delivery = sendCronAnnouncePayloadStrict({
       deps: {} as never,
       cfg: {} as never,
@@ -139,17 +139,48 @@ describe("sendCronAnnouncePayloadStrict", () => {
       target: { channel: "telegram", to: "123" },
       payload: { text: "Automation failed" },
       abortSignal: new AbortController().signal,
-      onDeliveryAttempt,
+      onDeliveryState,
     });
 
     await firstResult;
     try {
-      expect(onDeliveryAttempt).toHaveBeenCalledExactlyOnceWith(true);
+      expect(onDeliveryState).toHaveBeenCalledExactlyOnceWith("unknown");
     } finally {
       releaseDelivery();
       await delivery;
     }
-    expect(onDeliveryAttempt).toHaveBeenCalledExactlyOnceWith(true);
+    expect(onDeliveryState).toHaveBeenCalledExactlyOnceWith("unknown");
+  });
+
+  it("reports dispatch as uncertain until the complete payload is acknowledged", async () => {
+    const onDeliveryState = vi.fn();
+    const delivered = { channel: "telegram" as const, messageId: "provider-ack" };
+    mocks.deliverOutboundPayloads.mockImplementationOnce(
+      async (params: {
+        onPlatformSendDispatch?: () => Promise<void>;
+        onPayloadDeliveryOutcome?: (outcome: unknown) => void;
+        onDeliveryResult?: (result: typeof delivered) => void;
+      }) => {
+        await params.onPlatformSendDispatch?.();
+        expect(onDeliveryState).toHaveBeenLastCalledWith("unknown");
+        params.onDeliveryResult?.(delivered);
+        expect(onDeliveryState).toHaveBeenLastCalledWith("unknown");
+        params.onPayloadDeliveryOutcome?.({ index: 0, status: "sent", results: [delivered] });
+        expect(onDeliveryState).toHaveBeenLastCalledWith("delivered");
+        return [delivered];
+      },
+    );
+    await sendCronAnnouncePayloadStrict({
+      deps: {} as never,
+      cfg: {},
+      agentId: "main",
+      jobId: "job-1",
+      target: { channel: "telegram", to: "123" },
+      payload: { text: "Automation failed" },
+      abortSignal: new AbortController().signal,
+      onDeliveryState,
+    });
+    expect(onDeliveryState).toHaveBeenLastCalledWith("delivered");
   });
 
   it.each([
@@ -171,7 +202,7 @@ describe("sendCronAnnouncePayloadStrict", () => {
           return [];
         },
       );
-      const onDeliveryAttempt = vi.fn();
+      const onDeliveryState = vi.fn();
 
       const result = await sendCronAnnouncePayloadStrict({
         deps: {} as never,
@@ -181,11 +212,13 @@ describe("sendCronAnnouncePayloadStrict", () => {
         target: { channel: "telegram", to: "123" },
         payload: { text: "Scheduled result" },
         abortSignal: new AbortController().signal,
-        onDeliveryAttempt,
+        onDeliveryState,
       });
 
       expect(result).toMatchObject({ status: "suppressed", reason, results: [] });
-      expect(onDeliveryAttempt).toHaveBeenCalledExactlyOnceWith(recipientReached);
+      expect(onDeliveryState).toHaveBeenCalledExactlyOnceWith(
+        recipientReached ? "unknown" : "not-delivered",
+      );
       expect(mocks.deliverOutboundPayloads).toHaveBeenCalledOnce();
     },
   );
@@ -226,7 +259,7 @@ describe("sendCronAnnouncePayloadStrict", () => {
           return failureKind === "raw-partial" ? [firstChunk] : [];
         },
       );
-      const onDeliveryAttempt = vi.fn();
+      const onDeliveryState = vi.fn();
 
       await expect(
         sendCronAnnouncePayloadStrict({
@@ -237,11 +270,11 @@ describe("sendCronAnnouncePayloadStrict", () => {
           target: { channel: "telegram", to: "123" },
           payload: { text: "Automation failed" },
           abortSignal: new AbortController().signal,
-          onDeliveryAttempt,
+          onDeliveryState,
         }),
       ).rejects.toThrow(deliveryError.message);
 
-      expect(onDeliveryAttempt).toHaveBeenCalledExactlyOnceWith(true);
+      expect(onDeliveryState).toHaveBeenCalledExactlyOnceWith("unknown");
       expect(mocks.deliverOutboundPayloads).toHaveBeenCalledOnce();
     },
   );

@@ -855,6 +855,7 @@ describe("executeNodeHostCommand", () => {
       }),
     );
 
+    expect(result.details).not.toHaveProperty("code");
     expect(result.details).toMatchObject({
       status: "failed",
       reason: "outcome-unknown",
@@ -885,6 +886,7 @@ describe("executeNodeHostCommand", () => {
 
     expect(result.details).toMatchObject({
       status: "failed",
+      code: "SYSTEM_RUN_DENIED",
       failureKind: "approval_required",
     });
     expect(createAndRegisterDefaultExecApprovalRequestMock).not.toHaveBeenCalled();
@@ -1474,7 +1476,10 @@ describe("executeNodeHostCommand", () => {
           autoReviewer,
         }),
       ),
-    ).rejects.toThrow("security=deny");
+    ).rejects.toMatchObject({
+      code: "SYSTEM_RUN_DENIED",
+      message: expect.stringContaining("security=deny"),
+    });
 
     expect(autoReviewer).toHaveBeenCalledTimes(1);
     expect(resolveExecHostApprovalContextMock).toHaveBeenCalledTimes(2);

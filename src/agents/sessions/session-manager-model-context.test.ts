@@ -99,6 +99,8 @@ it.each(["whole", "reset", "compaction", "reset-compaction", "leaf", "opaque"])(
       }
       if (scenario === "leaf") {
         source.branch(old);
+        // Branching schedules a projection rebuild that can still own the writer.
+        await waitForSessionTranscriptProjection(scope);
         const inactive = source.appendMessage({
           role: "user",
           content: marker + "abandoned".repeat(4096),
@@ -109,6 +111,7 @@ it.each(["whole", "reset", "compaction", "reset-compaction", "leaf", "opaque"])(
           appendParentId: inactive,
           appendMode: "side",
         });
+        await waitForSessionTranscriptProjection(scope);
       }
       if (scenario === "opaque") {
         await appendTranscriptEvent(scope, {

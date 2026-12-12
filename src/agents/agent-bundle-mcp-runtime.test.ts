@@ -5680,10 +5680,16 @@ process.stdin.on("end", () => {
     },
   );
 
-  it(
-    "reconnects a stateful streamable-http server after its session expires",
+  it.each([
+    [404, "Session not found"],
+    [400, "invalid session"],
+    [400, "No valid session ID provided"],
+    [400, "Server not initialized"],
+    [400, "Invalid tool arguments"],
+  ] as const)(
+    "recycles a stateful streamable-http session only for expiration (%i %s)",
     { timeout: 15_000 },
-    async () => {
+    async (status, rejection) => {
       let activeServerSessionId: string | undefined;
       let initializeCount = 0;
       const callAttempts: Array<{ attempt: unknown; sessionId: string | undefined }> = [];
@@ -5751,7 +5757,7 @@ process.stdin.on("end", () => {
             callAttempts.push({ attempt: message.params?.arguments?.attempt, sessionId });
           }
           if (!sessionId || sessionId !== activeServerSessionId) {
-            res.writeHead(404).end("Session not found");
+            res.writeHead(status).end(rejection);
             return;
           }
           if (message.method === "notifications/initialized") {
@@ -5823,8 +5829,16 @@ process.stdin.on("end", () => {
         // transport. A failed mutating request must never be silently replayed.
         activeServerSessionId = undefined;
         await expect(runtime.callTool("stateful", "probe", { attempt: "expired" })).rejects.toThrow(
-          "Session not found",
+          rejection,
         );
+        if (rejection === "Invalid tool arguments") {
+          await runtime.getCatalog();
+          expect(initializeCount).toBe(1);
+          expect(runtime.peekCatalog()?.tools).toHaveLength(1);
+          expect(runtime.peekCatalog()?.diagnostics ?? []).toEqual([]);
+          expect(callAttempts).toHaveLength(2);
+          return;
+        }
         expect(runtime.peekCatalog()?.diagnostics).toEqual([
           expect.objectContaining({ serverName: "stateful" }),
         ]);

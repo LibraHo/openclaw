@@ -1,11 +1,36 @@
 {
-  "customRelease": "2026.8.35-I1",
+  "customRelease": "2026.8.35-J",
   "upstreamVersion": "2026.8.35",
   "upstreamCommit": "713ba5785d72d6ed1cec971e21307f16cc4234a6",
-  "previousRelease": "2026.8.35-I",
-  "previousSourceCommit": "57d143125963c0820493199fe01a54f5eaed6f94",
-  "deployment": "I1 candidate",
-  "managedCodexAppServer": "0.170.0",
+  "previousRelease": "2026.8.35-I1",
+  "previousSourceCommit": "bcd3b083e3b77ea1b8650b78eefd92b87cc379be",
+  "deployment": "J candidate",
+  "managedCodexAppServer": "0.177.3",
+  "jBackports": {
+    "218618": "Ship the verified Codex 0.177.3 runtime with matching account discovery and protocol schemas.",
+    "218616": "Support GPT-6.3 Astra with account-gated subscription discovery, direct Responses, standard efforts and native namespaced tools. Keep existing defaults.",
+    "206358": "Bound Linux process metadata reads, check launcher quiescence before descendant inspection and identify startup inspection phases.",
+    "217669": "Avoid retaining a completed dynamic tool call stack through the abort signal.",
+    "214762": "Back off on typed busy-thread refusals before native work starts. Abort promptly and cap the wait.",
+    "215400": "Clear obsolete topic IDs on delivery destination changes while preserving explicit topics.",
+    "213064": "Track failure-alert delivery through dispatch and complete payload acknowledgement.",
+    "210044": "Report immediate exec policy denials as failed tool results.",
+    "200848": "Refresh expired stateful HTTP MCP sessions after recognized 400 responses without replaying the call.",
+    "187718": "Redact single-quoted credentials in log lines.",
+    "211802": "Render elapsed milliseconds with the optional durms usage formatter."
+  },
+  "jCompatibility": {
+    "codexSource": "openai/codex@58a34cdec07973026e933ce8ee6d436df11d22b9",
+    "codexProtocol": "rust-v0.177.3 precomputed experimental JSON schemas, compacted by the 8.35 generator",
+    "217486": "Use SQLite 3.51 JSONB intermediates for the existing navigation query. Older runtimes retain JSON text. No schema changes or new pagination.",
+    "217746": "Share prefix routing keys only on known first-party OpenAI routes within one agent, provider, model and auth profile. Preserve explicit keys and prompt content.",
+    "deferred": {
+      "192543": "Requires coordinated worker startup, IPC lifecycle and runtime manifest changes.",
+      "214987": "Needs request-boundary compaction, active turn reconstruction and retry admission.",
+      "217081": "Needs idle maintenance scheduling, forked sessions and prepared summaries.",
+      "218602": "Needs Persistent deadline preservation across replay, tools and compaction, plus compatible session settings."
+    }
+  },
   "iBackports": {
     "213619": "Reject inherited non-Telegram message IDs as implicit reply targets.",
     "213884": "Read rich-text selections when users quote rich Telegram messages.",
@@ -121,6 +146,7 @@
   "databaseSchemaVersionChanges": false,
   "memoryReset": "Explicit operator command clears derived indexes only; not run during build or deployment",
   "addedModelSupport": {
+    "jModels": ["openai/gpt-6.3-astra"],
     "id": "openai/gpt-6.1-terra",
     "e4Models": ["openai/gpt-6.2-sol", "openai/gpt-6.2-astra"],
     "fModels": ["openai/gpt-6-luna"],

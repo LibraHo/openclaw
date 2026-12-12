@@ -1329,7 +1329,7 @@ describe("Codex app-server dynamic tool build", () => {
     expect(webSearch).not.toHaveProperty("namespace");
   });
 
-  it.each(["gpt-6.2-sol", "openai/gpt-6.2-astra"])(
+  it.each(["gpt-6.2-sol", "openai/gpt-6.2-astra", "openai/gpt-6.3-astra"])(
     "registers permitted ordinary %s tools in the direct-only namespace",
     (modelId) => {
       const bridge = createCodexDynamicToolBridge({

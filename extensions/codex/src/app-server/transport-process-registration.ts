@@ -43,6 +43,22 @@ async function openProcessRegistrationStore() {
   });
 }
 
+async function inspectStartup<T>(
+  phase: "orphan check" | "spawn identity" | "spawn command",
+  inspect: () => Promise<T>,
+): Promise<T> {
+  const started = performance.now();
+  try {
+    return await inspect();
+  } catch (error) {
+    // Never log command bytes or registration contents, even on a deadline.
+    if (error instanceof ProcessInspectionError) {
+      error.message += ` (${phase}, ${Math.round(performance.now() - started)}ms)`;
+    }
+    throw error;
+  }
+}
+
 async function reapRegisteredCodexAppServerOrphans(requestedDeadline?: number): Promise<void> {
   const store = await openProcessRegistrationStore();
   const deadline = requestedDeadline ?? Date.now() + 10_000;
@@ -51,10 +67,12 @@ async function reapRegisteredCodexAppServerOrphans(requestedDeadline?: number): 
       throw new Error("Codex orphan cleanup exceeded its startup budget. Retry to finish cleanup.");
     }
     const registration = registrationSchema.parse(entry.value);
-    const snapshot = await readCodexAppServerProcessSnapshot(undefined, [
-      registration.parent.pid,
-      registration.child.pid,
-    ]);
+    const snapshot = await inspectStartup("orphan check", () =>
+      readCodexAppServerProcessSnapshot(Math.min(deadline, Date.now() + 2_000), [
+        registration.parent.pid,
+        registration.child.pid,
+      ]),
+    );
     const parent = snapshot.find((row) => row.pid === registration.parent.pid);
     if (parent?.startedAt === registration.parent.startedAt && !parent.state.startsWith("Z")) {
       continue;
@@ -133,7 +151,10 @@ export async function prepareCodexAppServerProcessRegistration(): Promise<
     if (!child.pid) {
       throw new ProcessInspectionError("unavailable");
     }
-    const snapshot = await readCodexAppServerProcessSnapshot(undefined, [child.pid]);
+    const pid = child.pid;
+    const snapshot = await inspectStartup("spawn identity", () =>
+      readCodexAppServerProcessSnapshot(undefined, [pid]),
+    );
     const parent = snapshot.find((row) => row.pid === process.pid);
     const spawned = snapshot.find((row) => row.pid === child.pid);
     if (!parent || !spawned || spawned.ppid !== process.pid) {
@@ -141,7 +162,9 @@ export async function prepareCodexAppServerProcessRegistration(): Promise<
         "Cannot register the Codex child process: its direct-parent identity is unavailable. Retry.",
       );
     }
-    const command = await readCodexAppServerProcessCommand(spawned, Date.now() + 2_000);
+    const command = await inspectStartup("spawn command", () =>
+      readCodexAppServerProcessCommand(spawned, Date.now() + 2_000),
+    );
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(
         "Cannot register the Codex child process command: the child exited during inspection. Retry.",

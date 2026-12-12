@@ -135,7 +135,9 @@ export function resolveCodexDynamicToolsLoadingForRuntime(
   // namespace keeps the admitted tools visible without a Code Mode lookup.
   if (
     options.nativeToolSurfaceEnabled !== false &&
-    (normalizedModelId === "gpt-6.2-sol" || normalizedModelId === "gpt-6.2-astra")
+    (normalizedModelId === "gpt-6.2-sol" ||
+      normalizedModelId === "gpt-6.2-astra" ||
+      normalizedModelId === "gpt-6.3-astra")
   ) {
     return "namespaced-direct";
   }

@@ -54,6 +54,12 @@ function compareSqliteVersions(left: SqliteVersion, right: SqliteVersion): numbe
   return left.patch - right.patch;
 }
 
+/** SQLite 3.51 added binary table functions. Patched 3.44/3.50 still require JSON text. */
+export function supportsSqliteJsonbEach(value: string | undefined): boolean {
+  const version = value ? parseSqliteVersion(value) : null;
+  return version !== null && compareSqliteVersions(version, { major: 3, minor: 51, patch: 0 }) >= 0;
+}
+
 export function isSqliteWalResetSafeVersion(value: string): boolean {
   const version = parseSqliteVersion(value);
   if (!version) {

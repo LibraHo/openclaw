@@ -473,7 +473,7 @@ export function createSessionMcpRuntime(params: {
       }
       return result;
     } catch (error) {
-      // A stateful server uses HTTP 404 to invalidate an expired MCP session.
+      // A stateful server can explicitly reject an expired session with HTTP 404 or 400.
       // Reinitialize a fresh client, but never replay a possibly mutating call.
       const sessionExpired = isStatefulMcpHttpSessionExpired(session, error);
       let recycleReason: "expired HTTP session" | "repeated request timeouts" | undefined;

@@ -1,6 +1,8 @@
 // Cron job patch tests cover applying partial updates to scheduled jobs.
 import { MAX_DATE_TIMESTAMP_MS } from "@openclaw/normalization-core/number-coercion";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../plugins/runtime.js";
+import { createSessionConversationTestRegistry } from "../../test-utils/session-conversation-registry.js";
 import { resolveCronDeliveryPlan, resolveFailureDestination } from "../delivery-plan.js";
 import { projectCronJobThroughStorageCodec } from "../store/row-codec.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
@@ -23,6 +25,34 @@ function makeJob(overrides: Partial<CronJob> = {}): CronJob {
     ...overrides,
   };
 }
+
+describe("applyJobPatch delivery thread ownership", () => {
+  it.each([
+    ["-100123", "-100123:topic:77", undefined],
+    ["-100123:topic:42", "tg:group:-100123:topic:77", undefined],
+    ["-100123:topic:42", "telegram:group:-100123:topic:42", 42],
+    ["-100123:topic:42", "-100123", 42],
+    ["-100123", "telegram:group:-100123", 42],
+    ["-100123", "-100999", undefined],
+    [undefined, "-100999", undefined],
+  ] as const)("updates the thread when changing %s to %s", (before, to, expected) => {
+    setActivePluginRegistry(createSessionConversationTestRegistry());
+    onTestFinished(() => resetPluginRuntimeStateForTest());
+    const job = makeJob({
+      delivery: { mode: "announce", channel: "telegram", to: before, threadId: 42 },
+    });
+    applyJobPatch(job, { delivery: { to } });
+    expect(job.delivery?.threadId).toBe(expected);
+  });
+
+  it("honors an explicit thread supplied with a new destination", () => {
+    const job = makeJob({
+      delivery: { mode: "announce", channel: "telegram", to: "-100123", threadId: 42 },
+    });
+    applyJobPatch(job, { delivery: { to: "-100999", threadId: 88 } });
+    expect(job.delivery?.threadId).toBe(88);
+  });
+});
 
 describe("applyJobPatch schedule retention", () => {
   it.each([

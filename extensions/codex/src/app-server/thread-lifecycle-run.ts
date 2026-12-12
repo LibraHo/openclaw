@@ -39,7 +39,10 @@ import {
   resumePendingCodexThread,
   withCodexThreadLifecycleBinding,
 } from "./thread-lifecycle-adoption.js";
-import { CodexThreadBindingConflictError } from "./thread-lifecycle-errors.js";
+import {
+  CodexThreadBindingConflictError,
+  CodexThreadBusyError,
+} from "./thread-lifecycle-errors.js";
 import { resumeExistingCodexThread, startFreshCodexThread } from "./thread-lifecycle-io.js";
 import { prepareCodexThreadLifecyclePreflight } from "./thread-lifecycle-preflight.js";
 import type {
@@ -115,7 +118,9 @@ export async function startOrResumeThread(
             ? captureExclusiveSharedCodexAppServerClient(previousClient.client)
             : undefined;
           if (isCodexAppServerLiveThreadClaimed(previousClient.client, threadId)) {
-            throw new Error(`Codex thread ${threadId} is claimed by active work; stop it first.`);
+            throw new CodexThreadBusyError(
+              `Codex thread ${threadId} is claimed by active work; stop it first.`,
+            );
           }
           return await releaseCodexRetainedLiveThread({
             client: previousClient.client,
@@ -133,7 +138,9 @@ export async function startOrResumeThread(
         }
       }
       if (isCodexAppServerLiveThreadClaimed(params.client, threadId)) {
-        throw new Error(`Codex thread ${threadId} is claimed by active work; stop it first.`);
+        throw new CodexThreadBusyError(
+          `Codex thread ${threadId} is claimed by active work; stop it first.`,
+        );
       }
       return await releaseCodexRetainedLiveThread({
         client: params.client,

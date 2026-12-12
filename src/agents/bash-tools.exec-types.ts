@@ -158,6 +158,8 @@ export type ExecToolDetails = {
       status: "completed" | "failed";
       exitCode: number | null;
       exitSignal?: NodeJS.Signals | number | null;
+      /** Structured permission denial for downstream cron failure classification. */
+      code?: string;
       failureKind?: string;
       reason?: "not-dispatched" | "outcome-unknown" | "policy-denied";
       nodeInvokeFailure?: {

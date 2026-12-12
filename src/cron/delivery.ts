@@ -16,7 +16,7 @@ import {
   type DeliveryTargetResolution,
 } from "./isolated-agent/delivery-target.js";
 import { resolveCronNotificationSessionKey } from "./session-target.js";
-import type { CronMessageChannel } from "./types.js";
+import type { CronDeliveryStatus, CronMessageChannel } from "./types.js";
 
 export { resolveCronDeliveryPlan };
 
@@ -98,7 +98,7 @@ export async function sendCronAnnouncePayloadStrict(params: {
   target: CronAnnounceTarget;
   payload: ReplyPayload;
   abortSignal: AbortSignal;
-  onDeliveryAttempt?: (reachedRecipient: boolean) => void;
+  onDeliveryState?: (status: Exclude<CronDeliveryStatus, "not-requested">) => void;
 }): Promise<CronAnnounceDeliveryOutcome> {
   const delivery = await resolveCronAnnounceDelivery(params);
   if (!delivery.ok) {
@@ -111,6 +111,12 @@ export async function sendCronAnnouncePayloadStrict(params: {
   // Cron delivery is durable and non-best-effort for primary announces; partial
   // channel failure must surface as a cron run failure.
   let recipientReached = false;
+  const reachRecipient = () => {
+    if (!recipientReached) {
+      recipientReached = true;
+      params.onDeliveryState?.("unknown");
+    }
+  };
   const send = await sendDurableMessageBatchCore({
     cfg: params.cfg,
     channel: delivery.resolvedTarget.channel,
@@ -123,15 +129,25 @@ export async function sendCronAnnouncePayloadStrict(params: {
     bestEffort: false,
     deps: createOutboundSendDeps(params.deps),
     signal: params.abortSignal,
-    onDeliveryResult: () => {
+    onPlatformSendDispatch: async () => {
       if (!recipientReached) {
-        recipientReached = true;
-        params.onDeliveryAttempt?.(true);
+        params.onDeliveryState?.("unknown");
+      }
+    },
+    // A result may be only the first chunk. The single payload must be complete
+    // before history or cleanup timeouts can be treated as acknowledged sends.
+    onDeliveryResult: reachRecipient,
+    onPayloadDeliveryOutcome: (outcome) => {
+      if (outcome.status === "sent" && outcome.results.length > 0) {
+        reachRecipient();
+        params.onDeliveryState?.("delivered");
       }
     },
   });
-  if (!recipientReached) {
-    params.onDeliveryAttempt?.(durableMessageBatchMayHaveReachedRecipient(send));
+  if (durableMessageBatchMayHaveReachedRecipient(send)) {
+    reachRecipient();
+  } else if (!recipientReached) {
+    params.onDeliveryState?.("not-delivered");
   }
   if (send.status === "failed" || send.status === "partial_failed") {
     throw send.error;

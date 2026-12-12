@@ -347,6 +347,24 @@ describe("prompt cache observability", () => {
     });
   });
 
+  it("isolates diagnostic history between sessions sharing a provider prefix", () => {
+    const input = {
+      sessionId: scopedKey("invest-1"),
+      promptCacheKey: `openclaw-route-${"f".repeat(32)}`,
+      provider: "openai",
+      modelId: "gpt-test",
+      streamStrategy: "boundary-aware:openai-responses",
+      systemPrompt: "stable system",
+      tools: [],
+    };
+    beginPromptCacheObservation(input);
+    completePromptCacheObservation({ ...input, usage: { cacheRead: 8000 } });
+    expect(
+      beginPromptCacheObservation({ ...input, sessionId: scopedKey("invest-2") }).previousCacheRead,
+    ).toBeNull();
+    expect(beginPromptCacheObservation(input).previousCacheRead).toBe(8000);
+  });
+
   it("tracks recurring prompt-cache affinity across rotating session ids", () => {
     // Cron-style isolated runs use promptCacheKey to carry cache affinity across
     // new session ids.
