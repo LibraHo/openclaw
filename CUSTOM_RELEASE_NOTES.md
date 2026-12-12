@@ -1,3 +1,7 @@
+# Custom OpenClaw 2026.8.35-J
+
+Runtime commit `b8dc4214` follows I1. See the [upgrade checklist](CUSTOM_UPGRADE.md) and [file index](CUSTOM_PATCH_INDEX.tsv) before adopting a later upstream release. J includes a local SQLite navigation implementation, a partial prefix-cache adaptation, and local Codex diagnostics alongside the upstream fixes recorded in [the manifest](CUSTOM_RELEASE.json).
+
 # Custom OpenClaw 2026.8.35-G
 
 - Recover a saved Cron timeout after the Gateway restarts with an unsettled receipt. Preserve the recorded outcome and retry schedule, and keep a live prior execution fenced (adapted from upstream 331eb67).
